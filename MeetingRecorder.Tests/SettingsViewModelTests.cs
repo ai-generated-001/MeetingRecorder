@@ -120,6 +120,7 @@ public class SettingsViewModelTests : IDisposable
         vm.MentionNamesText.Should().Be("Alex, 张伟");
         vm.InsightContextSeconds.Should().Be(45);
         vm.QwenModel.Should().Be("qwen-turbo");
+        vm.RememberMicrophoneDevice.Should().BeTrue();
     }
 
     [Fact]
@@ -133,6 +134,7 @@ public class SettingsViewModelTests : IDisposable
         vm.StartWithWindows = false;
         vm.MinFileSizeMb = 5.0;
         vm.SelectedMicrophoneDeviceId = "custom-mic-id";
+        vm.RememberMicrophoneDevice = true;
         vm.DashScopeApiKey = "sk-new-key";
         vm.MentionNamesText = "Alice, Bob, 王五";
         vm.InsightContextSeconds = 60;
@@ -150,12 +152,41 @@ public class SettingsViewModelTests : IDisposable
         _settings.GoogleDriveEnabled.Should().BeFalse();
         _settings.StartWithWindows.Should().BeFalse();
         _settings.MinFileSizeMb.Should().Be(5.0);
+        _settings.RememberMicrophoneDevice.Should().BeTrue();
         _settings.MicrophoneDeviceId.Should().Be("custom-mic-id");
         _settings.DashScopeApiKey.Should().Be("sk-new-key");
         _settings.MentionNames.Should().ContainInOrder("Alice", "Bob", "王五");
         _settings.InsightContextSeconds.Should().Be(60);
         _settings.QwenModel.Should().Be("qwen-max");
         requestCloseResult.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SaveCommand_WhenRememberMicrophoneDeviceIsFalse_ResetsMicrophoneDeviceId()
+    {
+        var vm = CreateViewModel();
+        vm.SelectedMicrophoneDeviceId = "custom-mic-id";
+        vm.RememberMicrophoneDevice = false;
+
+        vm.SaveCommand.Execute(null);
+
+        _settings.RememberMicrophoneDevice.Should().BeFalse();
+        _settings.MicrophoneDeviceId.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ChangingRememberMicrophoneDevice_UpdatesSettingsImmediately()
+    {
+        var vm = CreateViewModel();
+        vm.SelectedMicrophoneDeviceId = "test-mic-id";
+
+        vm.RememberMicrophoneDevice = false;
+        _settings.RememberMicrophoneDevice.Should().BeFalse();
+        _settings.MicrophoneDeviceId.Should().BeEmpty();
+
+        vm.RememberMicrophoneDevice = true;
+        _settings.RememberMicrophoneDevice.Should().BeTrue();
+        _settings.MicrophoneDeviceId.Should().Be("test-mic-id");
     }
 
     [Fact]

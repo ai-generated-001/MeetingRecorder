@@ -320,6 +320,9 @@
   <data name="MicrophoneDeviceLabel" xml:space="preserve">
     <value>Microphone input device</value>
   </data>
+  <data name="RememberMicrophoneDeviceLabel" xml:space="preserve">
+    <value>Remember microphone input device</value>
+  </data>
   <data name="MicrophoneDefault" xml:space="preserve">
     <value>System Default (Communications)</value>
   </data>

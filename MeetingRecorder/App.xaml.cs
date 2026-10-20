@@ -106,6 +106,11 @@ public partial class App : Application
                 var settings = JsonSerializer.Deserialize<AppSettings>(json);
                 if (settings != null)
                 {
+                    if (!settings.RememberMicrophoneDevice)
+                    {
+                        settings.MicrophoneDeviceId = "";
+                    }
+
                     // Decrypt DashScope API key if encrypted
                     if (!string.IsNullOrWhiteSpace(settings.EncryptedDashScopeApiKey))
                     {
@@ -177,8 +182,24 @@ public partial class App : Application
                 settings.EncryptedDashScopeApiKey = null;
             }
 
-            var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(SettingsFilePath, json);
+            var savedMicrophoneDeviceId = settings.MicrophoneDeviceId;
+            if (!settings.RememberMicrophoneDevice)
+            {
+                settings.MicrophoneDeviceId = "";
+            }
+
+            try
+            {
+                var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+                File.WriteAllText(SettingsFilePath, json);
+            }
+            finally
+            {
+                if (!settings.RememberMicrophoneDevice)
+                {
+                    settings.MicrophoneDeviceId = savedMicrophoneDeviceId;
+                }
+            }
         }
         catch (Exception ex)
         {

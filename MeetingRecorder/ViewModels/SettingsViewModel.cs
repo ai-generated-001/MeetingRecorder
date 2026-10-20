@@ -44,6 +44,9 @@ public partial class SettingsViewModel : ObservableObject
     private string _selectedMicrophoneDeviceId = "";
 
     [ObservableProperty]
+    private bool _rememberMicrophoneDevice = true;
+
+    [ObservableProperty]
     private string _uiLanguage = "";
 
     [ObservableProperty]
@@ -260,6 +263,7 @@ public partial class SettingsViewModel : ObservableObject
             : _settings.GoogleDriveFolderPath;
         StartWithWindows = _settings.StartWithWindows;
         AutoCheckUpdates = _settings.AutoCheckUpdates;
+        RememberMicrophoneDevice = _settings.RememberMicrophoneDevice;
         MinFileSizeMb = _settings.MinFileSizeMb;
 
         TranscriptionEnabled = _settings.TranscriptionEnabled;
@@ -371,9 +375,12 @@ public partial class SettingsViewModel : ObservableObject
     private void ApplyMicrophoneChange(string? deviceId)
     {
         var newVal = deviceId ?? "";
-        if (_settings.MicrophoneDeviceId != newVal)
+        if (_settings.MicrophoneDeviceId != newVal || !_settings.RememberMicrophoneDevice)
         {
-            _settings.MicrophoneDeviceId = newVal;
+            if (_settings.RememberMicrophoneDevice)
+            {
+                _settings.MicrophoneDeviceId = newVal;
+            }
             App.SaveSettings(_settings);
             _audioRecorder?.SwitchMicrophone(newVal);
 
@@ -386,10 +393,46 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    partial void OnRememberMicrophoneDeviceChanged(bool value)
+    {
+        _settings.RememberMicrophoneDevice = value;
+        if (!value)
+        {
+            _settings.MicrophoneDeviceId = "";
+        }
+        else
+        {
+            _settings.MicrophoneDeviceId = SelectedMicrophoneDeviceId ?? "";
+        }
+        App.SaveSettings(_settings);
+
+        try
+        {
+            var mainVm = _serviceProvider?.GetService(typeof(MainViewModel)) as MainViewModel;
+            mainVm?.SyncRememberMicrophoneDevice(value);
+        }
+        catch { }
+    }
+
+    public void SyncRememberMicrophoneDevice(bool value)
+    {
+        if (_settings.RememberMicrophoneDevice != value)
+        {
+            _settings.RememberMicrophoneDevice = value;
+        }
+        ExecuteOnUIThread(() =>
+        {
+            if (RememberMicrophoneDevice != value)
+            {
+                RememberMicrophoneDevice = value;
+            }
+        });
+    }
+
     public void SyncSelectedMicrophone(string deviceId)
     {
         var newVal = deviceId ?? "";
-        if (_settings.MicrophoneDeviceId != newVal)
+        if (_settings.RememberMicrophoneDevice && _settings.MicrophoneDeviceId != newVal)
         {
             _settings.MicrophoneDeviceId = newVal;
         }
@@ -946,8 +989,9 @@ public partial class SettingsViewModel : ObservableObject
 
         _settings.StartWithWindows = StartWithWindows;
         _settings.AutoCheckUpdates = AutoCheckUpdates;
+        _settings.RememberMicrophoneDevice = RememberMicrophoneDevice;
         _settings.MinFileSizeMb = MinFileSizeMb;
-        _settings.MicrophoneDeviceId = SelectedMicrophoneDeviceId ?? "";
+        _settings.MicrophoneDeviceId = RememberMicrophoneDevice ? (SelectedMicrophoneDeviceId ?? "") : "";
 
         _settings.TranscriptionEnabled = TranscriptionEnabled;
         _settings.DashScopeApiKey = DashScopeApiKey;

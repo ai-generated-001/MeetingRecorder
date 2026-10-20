@@ -34,6 +34,12 @@ public class AppSettings
     /// </summary>
     public string MicrophoneDeviceId { get; set; } = "";
 
+    /// <summary>
+    /// When true, the selected microphone input device is remembered across application restarts.
+    /// When false, the application resets the microphone input device to the system default on startup.
+    /// </summary>
+    public bool RememberMicrophoneDevice { get; set; } = true;
+
     public string UiLanguage { get; set; } = "";
 
     /// <summary>

@@ -549,6 +549,12 @@ namespace MeetingRecorder {
             }
         }
 
+        public static string RememberMicrophoneDeviceLabel {
+            get {
+                return ResourceManager.GetString("RememberMicrophoneDeviceLabel", resourceCulture);
+            }
+        }
+
         public static string MicrophoneDefault {
             get {
                 return ResourceManager.GetString("MicrophoneDefault", resourceCulture);

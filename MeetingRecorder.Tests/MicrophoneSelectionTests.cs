@@ -429,6 +429,63 @@ public class MicrophoneSelectionTests : IDisposable
         _recorderMock.Verify(r => r.SwitchMicrophone(""), Times.Once);
     }
 
+    [Fact]
+    public void MainViewModel_ChangingSelectedMic_WhenRememberMicrophoneDeviceIsFalse_DoesNotPersistDeviceId()
+    {
+        _settings.RememberMicrophoneDevice = false;
+        _settings.MicrophoneDeviceId = "";
+        using var vm = CreateMainViewModel();
+
+        vm.SelectedMicrophoneDeviceId = "device-headset-id";
+
+        _recorderMock.Verify(r => r.SwitchMicrophone("device-headset-id"), Times.Once);
+        _settings.MicrophoneDeviceId.Should().BeEmpty();
+        vm.SelectedMicrophoneDeviceId.Should().Be("device-headset-id");
+    }
+
+    [Fact]
+    public void SettingsViewModel_ChangingRememberMicrophoneDevice_SyncsToMainViewModel()
+    {
+        var cloudSyncMock = new Mock<ICloudSyncService>();
+        var updateMock = new Mock<IUpdateService>();
+        var phraseMock = new Mock<IDashScopePhraseService>();
+        var pythonMock = new Mock<IPythonEnvSetupService>();
+
+        using var mainVm = CreateMainViewModel();
+        _serviceProviderMock.Setup(sp => sp.GetService(typeof(MainViewModel))).Returns(mainVm);
+
+        var settingsVm = new SettingsViewModel(
+            _settings,
+            cloudSyncMock.Object,
+            _serviceProviderMock.Object,
+            updateMock.Object,
+            _transcriptionServiceMock.Object,
+            _insightServiceMock.Object,
+            phraseMock.Object,
+            pythonMock.Object,
+            _audioDeviceMock.Object,
+            audioRecorder: _recorderMock.Object);
+
+        // Act - user toggles RememberMicrophoneDevice in SettingsViewModel
+        settingsVm.RememberMicrophoneDevice = false;
+
+        // Assert - MainViewModel and settings are synchronized
+        _settings.RememberMicrophoneDevice.Should().BeFalse();
+        mainVm.RememberMicrophoneDevice.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MainViewModel_ChangingRememberMicrophoneDevice_UpdatesSettings()
+    {
+        using var vm = CreateMainViewModel();
+        vm.SelectedMicrophoneDeviceId = "device-headset-id";
+
+        vm.RememberMicrophoneDevice = false;
+
+        _settings.RememberMicrophoneDevice.Should().BeFalse();
+        _settings.MicrophoneDeviceId.Should().BeEmpty();
+    }
+
     public void Dispose()
     {
         if (File.Exists(_tempSettingsPath))

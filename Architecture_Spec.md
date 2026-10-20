@@ -171,6 +171,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 - `MinFileSizeMb` (default: 1.0 MB — recordings below this threshold are discarded)
 - `OutputFormat` (`Mp3` or `Wav`)
 - `MicrophoneDeviceId` (specific capture device ID; empty string means System Default)
+- `RememberMicrophoneDevice` (boolean flag to remember selected microphone input device across application restarts; default `true`)
 - `UiLanguage` (UI translation language)
 - `Theme` (`"Light"`, `"Dark"`, or `"System"`)
 - `GoogleDriveEnabled` (enable/disable sync; defaults to false)

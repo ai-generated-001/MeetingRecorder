@@ -320,6 +320,9 @@
   <data name="MicrophoneDeviceLabel" xml:space="preserve">
     <value>麦克风输入设备</value>
   </data>
+  <data name="RememberMicrophoneDeviceLabel" xml:space="preserve">
+    <value>记住麦克风输入设备</value>
+  </data>
   <data name="MicrophoneDefault" xml:space="preserve">
     <value>系统默认（通信设备）</value>
   </data>

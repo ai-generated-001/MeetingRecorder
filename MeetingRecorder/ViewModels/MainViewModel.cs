@@ -131,14 +131,63 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string ShowStatusWindowText => Resources.ShowStatusWindow;
     public string UploadToDriveText => Resources.UploadToDrive;
 
+    public string RememberMicrophoneDeviceLabel => Resources.RememberMicrophoneDeviceLabel;
+
+    public bool RememberMicrophoneDevice
+    {
+        get => _settings.RememberMicrophoneDevice;
+        set
+        {
+            if (_settings.RememberMicrophoneDevice != value)
+            {
+                _settings.RememberMicrophoneDevice = value;
+                if (!value)
+                {
+                    _settings.MicrophoneDeviceId = "";
+                }
+                else
+                {
+                    _settings.MicrophoneDeviceId = _selectedMicrophoneDeviceId;
+                }
+                OnPropertyChanged();
+                App.SaveSettings(_settings);
+
+                try
+                {
+                    var settingsWindow = System.Windows.Application.Current?.Windows
+                        .OfType<SettingsWindow>()
+                        .FirstOrDefault();
+                    if (settingsWindow?.DataContext is SettingsViewModel settingsVm)
+                    {
+                        settingsVm.SyncRememberMicrophoneDevice(value);
+                    }
+                }
+                catch { }
+            }
+        }
+    }
+
+    public void SyncRememberMicrophoneDevice(bool value)
+    {
+        if (_settings.RememberMicrophoneDevice != value)
+        {
+            _settings.RememberMicrophoneDevice = value;
+        }
+        ExecuteOnUIThread(() =>
+        {
+            OnPropertyChanged(nameof(RememberMicrophoneDevice));
+        });
+    }
+
     private readonly IAudioDeviceService? _audioDeviceService;
     public ObservableCollection<AudioDeviceItem> AvailableMicrophones { get; } = new();
 
     private bool _isPopulatingMicrophones;
+    private string _selectedMicrophoneDeviceId = "";
 
     public string SelectedMicrophoneDeviceId
     {
-        get => _settings.MicrophoneDeviceId ?? "";
+        get => _selectedMicrophoneDeviceId;
         set
         {
             if (_isPopulatingMicrophones) return;
@@ -149,9 +198,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ApplyMicrophoneChange(string? deviceId)
     {
         var newVal = deviceId ?? "";
-        if (_settings.MicrophoneDeviceId != newVal)
+        if (_selectedMicrophoneDeviceId != newVal || (_settings.RememberMicrophoneDevice && _settings.MicrophoneDeviceId != newVal))
         {
-            _settings.MicrophoneDeviceId = newVal;
+            _selectedMicrophoneDeviceId = newVal;
+            if (_settings.RememberMicrophoneDevice)
+            {
+                _settings.MicrophoneDeviceId = newVal;
+            }
             OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
             App.SaveSettings(_settings);
             _recorder.SwitchMicrophone(newVal);
@@ -173,7 +226,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void SyncSelectedMicrophone(string deviceId)
     {
         var newVal = deviceId ?? "";
-        if (_settings.MicrophoneDeviceId != newVal)
+        _selectedMicrophoneDeviceId = newVal;
+        if (_settings.RememberMicrophoneDevice && _settings.MicrophoneDeviceId != newVal)
         {
             _settings.MicrophoneDeviceId = newVal;
         }
@@ -214,6 +268,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _pythonEnvSetupService = pythonEnvSetupService ?? serviceProvider.GetService<IPythonEnvSetupService>();
         _audioDeviceService = audioDeviceService ?? serviceProvider.GetService<IAudioDeviceService>();
 
+        _selectedMicrophoneDeviceId = _settings.MicrophoneDeviceId ?? "";
         if (_audioDeviceService != null)
         {
             _audioDeviceService.DevicesChanged += OnAudioDevicesChanged;
@@ -720,17 +775,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 AvailableMicrophones.Add(d);
             }
 
-            if (!AvailableMicrophones.Any(m => m.Id == _settings.MicrophoneDeviceId))
+            var currentTargetId = !string.IsNullOrEmpty(_selectedMicrophoneDeviceId)
+                ? _selectedMicrophoneDeviceId
+                : (_settings.MicrophoneDeviceId ?? "");
+
+            if (!AvailableMicrophones.Any(m => m.Id == currentTargetId))
             {
-                SelectedMicrophoneDeviceId = "";
+                _selectedMicrophoneDeviceId = "";
             }
             else
             {
-                OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
-                if (string.IsNullOrEmpty(_settings.MicrophoneDeviceId) && _recorder.IsRecording)
-                {
-                    _recorder.SwitchMicrophone("");
-                }
+                _selectedMicrophoneDeviceId = currentTargetId;
+            }
+
+            OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
+            if (string.IsNullOrEmpty(_selectedMicrophoneDeviceId) && _recorder.IsRecording)
+            {
+                _recorder.SwitchMicrophone("");
             }
         }
         finally
@@ -738,7 +799,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _isPopulatingMicrophones = false;
         }
 
-        if (!AvailableMicrophones.Any(m => m.Id == _settings.MicrophoneDeviceId))
+        if (!AvailableMicrophones.Any(m => m.Id == _selectedMicrophoneDeviceId))
         {
             ApplyMicrophoneChange("");
         }

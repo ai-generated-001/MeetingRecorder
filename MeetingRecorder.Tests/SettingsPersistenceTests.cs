@@ -42,5 +42,68 @@ public class SettingsPersistenceTests
         deserialized.OutputFormat.Should().Be(OutputFormat.Wav);
         deserialized.DebounceSeconds.Should().Be(12);
         deserialized.StartWithWindows.Should().BeTrue();
+        deserialized.RememberMicrophoneDevice.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SaveSettings_WhenRememberMicrophoneDeviceIsFalse_PersistsEmptyMicrophoneDeviceId()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            App.SettingsFilePath = tempFile;
+            var settings = new AppSettings
+            {
+                RememberMicrophoneDevice = false,
+                MicrophoneDeviceId = "device-test-id"
+            };
+
+            App.SaveSettings(settings);
+
+            var json = File.ReadAllText(tempFile);
+            var reloaded = JsonSerializer.Deserialize<AppSettings>(json);
+            reloaded.Should().NotBeNull();
+            reloaded!.RememberMicrophoneDevice.Should().BeFalse();
+            reloaded.MicrophoneDeviceId.Should().BeEmpty();
+            // In-memory settings object preserves its value
+            settings.MicrophoneDeviceId.Should().Be("device-test-id");
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                try { File.Delete(tempFile); } catch { }
+            }
+        }
+    }
+
+    [Fact]
+    public void SaveSettings_WhenRememberMicrophoneDeviceIsTrue_PersistsMicrophoneDeviceId()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            App.SettingsFilePath = tempFile;
+            var settings = new AppSettings
+            {
+                RememberMicrophoneDevice = true,
+                MicrophoneDeviceId = "device-test-id"
+            };
+
+            App.SaveSettings(settings);
+
+            var json = File.ReadAllText(tempFile);
+            var reloaded = JsonSerializer.Deserialize<AppSettings>(json);
+            reloaded.Should().NotBeNull();
+            reloaded!.RememberMicrophoneDevice.Should().BeTrue();
+            reloaded.MicrophoneDeviceId.Should().Be("device-test-id");
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                try { File.Delete(tempFile); } catch { }
+            }
+        }
     }
 }
