@@ -117,7 +117,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public string SettingsButtonText => Resources.Settings;
     public string ExitButtonText => Resources.Exit;
-    public string AppTitle => string.Format("{0} {1}", Resources.AppTitle, Assembly.GetExecutingAssembly().GetName().Version);
+    public string AppTitle => string.Format("{0} {1}", Resources.AppTitle, GitHubUpdateService.GetCurrentVersion());
     public string HeaderTitle => Resources.HeaderTitle;
     public string AppDescription => Resources.AppDescription;
     public string StatusLabel => Resources.StatusLabel;

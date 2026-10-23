@@ -151,6 +151,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 22. **GitHubUpdateService (`IUpdateService`)**
     - Checks for updates from GitHub releases, compares versions, and downloads/extracts updates.
     - Spawns a background self-replacing batch script to perform file copying and app restart upon update completion.
+    - Resolves application version via `GetCurrentVersion()` checking `InformationalVersion`, `FileVersionInfo`, and `AssemblyVersion` to ensure full 4-digit version accuracy (e.g. revision/build updates).
 
 ## 4. State and Event Flow
 1. App startup enforces single-instance mutex, configures DI, applies culture/theme/startup-key, and creates `MainViewModel`.

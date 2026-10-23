@@ -42,8 +42,14 @@ jobs:
             $version = "0.0.0-ci.$env:GITHUB_RUN_NUMBER+$shortSha"
           }
 
-          if ($version -match '^(\d+)\.(\d+)\.(\d+)') {
+          if ($version -match '^(\d+)\.(\d+)\.(\d+)\.(\d+)') {
+            $assemblyVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$($Matches[4])"
+          }
+          elseif ($version -match '^(\d+)\.(\d+)\.(\d+)') {
             $assemblyVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+          }
+          elseif ($version -match '^(\d+)\.(\d+)') {
+            $assemblyVersion = "$($Matches[1]).$($Matches[2]).0.0"
           }
           else {
             $assemblyVersion = '1.0.0.0'

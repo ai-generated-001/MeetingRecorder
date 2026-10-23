@@ -61,11 +61,7 @@ public class GitHubUpdateService : IUpdateService
                 return null;
             }
 
-            var currentVersion = Assembly.GetExecutingAssembly().GetName().Version;
-            if (currentVersion == null)
-            {
-                currentVersion = new Version(1, 0, 0, 0);
-            }
+            var currentVersion = GetCurrentVersion();
 
             if (CompareVersions(latestVersion, currentVersion) > 0)
             {
@@ -162,7 +158,8 @@ if ""%ERRORLEVEL%""==""0"" (
     goto wait_loop
 )
 
-xcopy ""%src%\*"" ""%dst%\"" /y /e /s /q >nul
+timeout /t 1 /nobreak >nul
+xcopy ""%src%\*"" ""%dst%\"" /y /e /s /r /h /k /q >nul
 
 start """" ""%dst%\MeetingRecorder.exe""
 
@@ -216,6 +213,44 @@ exit
         }
     }
 
+    public static Version GetCurrentVersion()
+    {
+        var assembly = Assembly.GetExecutingAssembly();
+
+        var infoVersionAttr = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrEmpty(infoVersionAttr))
+        {
+            var parsed = ParseVersion(infoVersionAttr);
+            if (parsed != null)
+            {
+                return parsed;
+            }
+        }
+
+        try
+        {
+            var location = Environment.ProcessPath ?? assembly.Location;
+            if (!string.IsNullOrEmpty(location) && File.Exists(location))
+            {
+                var fvi = FileVersionInfo.GetVersionInfo(location);
+                if (!string.IsNullOrEmpty(fvi.FileVersion))
+                {
+                    var parsed = ParseVersion(fvi.FileVersion);
+                    if (parsed != null)
+                    {
+                        return parsed;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore and fallback
+        }
+
+        return assembly.GetName().Version ?? new Version(1, 0, 0, 0);
+    }
+
     internal static Version? ParseVersion(string tag)
     {
         if (string.IsNullOrEmpty(tag)) return null;
@@ -230,6 +265,12 @@ exit
         if (dashIndex > 0)
         {
             cleanTag = cleanTag.Substring(0, dashIndex);
+        }
+
+        int plusIndex = cleanTag.IndexOf('+');
+        if (plusIndex > 0)
+        {
+            cleanTag = cleanTag.Substring(0, plusIndex);
         }
 
         if (Version.TryParse(cleanTag, out var version))

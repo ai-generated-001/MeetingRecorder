@@ -14,6 +14,10 @@ public class UpdateServiceTests
     [InlineData("v1.2", 1, 2, -1, -1)]
     [InlineData("v1.2.3-beta", 1, 2, 3, -1)]
     [InlineData("  v2.5.1  ", 2, 5, 1, -1)]
+    [InlineData("v1.2.3.4+sha123", 1, 2, 3, 4)]
+    [InlineData("1.2.3+sha123", 1, 2, 3, -1)]
+    [InlineData("v1.2.3-beta+sha123", 1, 2, 3, -1)]
+    [InlineData("v0.1.6.1", 0, 1, 6, 1)]
     public void ParseVersion_ValidTags_ShouldParseCorrectly(string tag, int expectedMajor, int expectedMinor, int expectedBuild, int expectedRevision)
     {
         // Act
@@ -50,6 +54,9 @@ public class UpdateServiceTests
     [InlineData("1.0.0.1", "1.0.0.0", 1)]     // v1 > v2 revision
     [InlineData("1.0.0", "1.0.0.1", -1)]      // v1 < v2 revision (v1 has no revision, normalized to 0, v2 has 1)
     [InlineData("2.0", "1.9.9", 1)]           // v1 > v2 major
+    [InlineData("0.1.6.1", "0.1.6.1", 0)]
+    [InlineData("0.1.6.2", "0.1.6.1", 1)]
+    [InlineData("0.1.6.1", "0.1.6.2", -1)]
     public void CompareVersions_ShouldReturnExpectedComparisonResult(string versionString1, string versionString2, int expectedComparisonSign)
     {
         // Arrange
@@ -72,5 +79,13 @@ public class UpdateServiceTests
         {
             result.Should().BeLessThan(0);
         }
+    }
+
+    [Fact]
+    public void GetCurrentVersion_ShouldReturnNonNullVersion()
+    {
+        var version = GitHubUpdateService.GetCurrentVersion();
+        version.Should().NotBeNull();
+        version.Major.Should().BeGreaterThanOrEqualTo(0);
     }
 }

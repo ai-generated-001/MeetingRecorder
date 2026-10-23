@@ -55,8 +55,8 @@ public partial class UpdateViewModel : ObservableObject
         _settings = settings;
         _updateService = updateService;
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
-        CurrentVersion = version?.ToString() ?? "1.0.0.0";
+        var version = GitHubUpdateService.GetCurrentVersion();
+        CurrentVersion = version.ToString();
     }
 
     public void Initialize(UpdateInfo info)

@@ -285,8 +285,8 @@ public partial class SettingsViewModel : ObservableObject
         InsightContextSeconds = _settings.InsightContextSeconds <= 0 ? 30 : _settings.InsightContextSeconds;
         QwenModel = string.IsNullOrWhiteSpace(_settings.QwenModel) ? "qwen-turbo" : _settings.QwenModel;
 
-        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-        UpdateStatusText = string.Format("Version: {0}", version?.ToString() ?? "1.0.0.0");
+        var version = GitHubUpdateService.GetCurrentVersion();
+        UpdateStatusText = string.Format("Version: {0}", version);
 
         LoadMicrophones();
 
