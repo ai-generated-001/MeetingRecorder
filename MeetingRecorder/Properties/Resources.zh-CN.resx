@@ -363,7 +363,7 @@
     <value>笔记本命名规则：</value>
   </data>
   <data name="NotebookLmPatternHint" xml:space="preserve">
-    <value>支持的占位符：{Year}、{Month}、{Day}（例如 'Meetings {Year}-{Month}' 将生成 'Meetings 2026-09'）</value>
+    <value>支持的占位符：{Year}、{Month}、{Day}（例如 'Meetings {Year}{Month}' 将生成 'Meetings 202609'）</value>
   </data>
   <data name="NotebookLmPreviewNote" xml:space="preserve">
     <value>注意：在公测期间，Gemini 笔记本 API 仅支持个人 Google 账号（暂不支持 Workspace 企业账号）。</value>

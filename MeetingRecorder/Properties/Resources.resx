@@ -363,7 +363,7 @@
     <value>Notebook Name Pattern:</value>
   </data>
   <data name="NotebookLmPatternHint" xml:space="preserve">
-    <value>Tokens supported: {Year}, {Month}, {Day} (e.g. 'Meetings {Year}-{Month}' becomes 'Meetings 2026-09')</value>
+    <value>Tokens supported: {Year}, {Month}, {Day} (e.g. 'Meetings {Year}{Month}' becomes 'Meetings 202609')</value>
   </data>
   <data name="NotebookLmPreviewNote" xml:space="preserve">
     <value>Note: During Public Preview, the Gemini Notebook API requires a personal Google account (Workspace accounts are not yet supported).</value>

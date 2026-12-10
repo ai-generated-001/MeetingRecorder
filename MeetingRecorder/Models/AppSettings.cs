@@ -128,14 +128,14 @@ public class AppSettings
     public bool NotebookLmEnabled { get; set; } = false;
 
     /// <summary>
-    /// Pattern used to name the target notebook. Supports {Year}, {Month}, and {Day} tokens.
-    /// Example: "Meetings {Year}-{Month}" -> "Meetings 2026-09"
+    /// Pattern used to name the target notebook. Supports {Year}, {Month}, and {Day} tokens (case-insensitive).
+    /// Example: "Meetings {Year}{Month}" -> "Meetings 202609"
     /// </summary>
-    public string NotebookLmNotebookPattern { get; set; } = "Meetings {Year}-{Month}";
+    public string NotebookLmNotebookPattern { get; set; } = "Meetings {Year}{Month}";
 
     /// <summary>
     /// Cached mapping of resolved notebook display names to Gemini Notebook API resource names
-    /// (e.g., "Meetings 2026-09" -> "notebooks/abc123"). Auto-invalidated on 404 or account sign-out.
+    /// (e.g., "Meetings 202609" -> "notebooks/abc123"). Auto-invalidated on 404 or account sign-out.
     /// </summary>
     public Dictionary<string, string> NotebookLmNotebookCache { get; set; } = new();
 }

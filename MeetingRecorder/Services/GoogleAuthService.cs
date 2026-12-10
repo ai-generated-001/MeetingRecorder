@@ -25,6 +25,8 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
 
     private readonly AppSettings _settings;
     private readonly SemaphoreSlim _authSemaphore = new(1, 1);
+    private readonly object _loginCtsLock = new();
+    private CancellationTokenSource? _activeLoginCts;
     private bool _disposed;
 
     public event EventHandler? CredentialsReset;
@@ -251,14 +253,44 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
         }
     }
 
+    public void CancelLogin()
+    {
+        lock (_loginCtsLock)
+        {
+            try
+            {
+                _activeLoginCts?.Cancel();
+            }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
     public async Task<string> LoginAsync(string clientId, string clientSecret, CancellationToken cancellationToken = default)
     {
-        await _authSemaphore.WaitAsync(cancellationToken);
+        var secrets = ResolveClientSecretsInternal(clientId, clientSecret);
+        var dpapiStore = new DpapiFileDataStore(App.TokenFolderPath);
+
+        // Supersede any previously abandoned browser login attempt so clicking
+        // Sign In again immediately tears down the old loopback listener and
+        // opens a fresh browser window.
+        var loginCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        loginCts.CancelAfter(TimeSpan.FromMinutes(5));
+
+        CancellationTokenSource? previousCts;
+        lock (_loginCtsLock)
+        {
+            previousCts = _activeLoginCts;
+            _activeLoginCts = loginCts;
+        }
+
+        if (previousCts != null)
+        {
+            try { previousCts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+
         try
         {
-            var secrets = ResolveClientSecretsInternal(clientId, clientSecret);
-            var dpapiStore = new DpapiFileDataStore(App.TokenFolderPath);
-
             // Clear any prior stored token so GoogleWebAuthorizationBroker always opens
             // interactive consent and grants all UnifiedScopes (Drive + Notebook).
             await dpapiStore.DeleteAsync<TokenResponse>("user");
@@ -267,7 +299,7 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
                 secrets,
                 UnifiedScopes,
                 "user",
-                cancellationToken,
+                loginCts.Token,
                 dpapiStore);
 
             CredentialsReset?.Invoke(this, EventArgs.Empty);
@@ -280,7 +312,7 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
 
             var aboutRequest = driveService.About.Get();
             aboutRequest.Fields = "user(emailAddress)";
-            var about = await aboutRequest.ExecuteAsync(cancellationToken);
+            var about = await aboutRequest.ExecuteAsync(loginCts.Token);
             if (about?.User?.EmailAddress != null)
             {
                 return string.Format(global::MeetingRecorder.Resources.GoogleDriveSignedInAs, about.User.EmailAddress);
@@ -290,7 +322,14 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
         }
         finally
         {
-            _authSemaphore.Release();
+            lock (_loginCtsLock)
+            {
+                if (ReferenceEquals(_activeLoginCts, loginCts))
+                {
+                    _activeLoginCts = null;
+                }
+            }
+            loginCts.Dispose();
         }
     }
 
@@ -319,6 +358,7 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        CancelLogin();
         _authSemaphore.Dispose();
     }
 }

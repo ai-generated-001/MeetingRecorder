@@ -244,4 +244,43 @@ public class SettingsViewModelTests : IDisposable
         vm.CanEnableNotebookLm.Should().BeFalse();
         vm.NotebookLmEnabled.Should().BeFalse();
     }
+
+    [Fact]
+    public void Cleanup_CancelsPendingGoogleLogin()
+    {
+        var vm = CreateViewModel();
+
+        vm.Cleanup();
+
+        _googleAuthMock.Verify(x => x.CancelLogin(), Times.Once);
+    }
+
+    [Fact]
+    public void LoginCommand_AllowsReClickingWhilePreviousAttemptIsPending()
+    {
+        var firstAttemptTcs = new TaskCompletionSource<string>();
+        var secondAttemptTcs = new TaskCompletionSource<string>();
+        int callCount = 0;
+
+        _googleAuthMock
+            .Setup(x => x.LoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                callCount++;
+                if (callCount == 1) return firstAttemptTcs.Task;
+                firstAttemptTcs.TrySetCanceled();
+                return secondAttemptTcs.Task;
+            });
+
+        var vm = CreateViewModel();
+
+        vm.LoginCommand.Execute(null);
+        vm.IsUiEnabled.Should().BeTrue();
+        vm.LoginCommand.CanExecute(null).Should().BeTrue();
+
+        vm.LoginCommand.Execute(null);
+        callCount.Should().Be(2);
+
+        secondAttemptTcs.TrySetCanceled();
+    }
 }

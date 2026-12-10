@@ -185,7 +185,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 - `InsightContextSeconds` (duration of prior transcript context window in seconds, default: 30)
 - `QwenModel` (Qwen LLM model name, default: `"qwen-turbo"`)
 - `NotebookLmEnabled` (enable/disable NotebookLM sync)
-- `NotebookLmNotebookPattern` (notebook name pattern with `{Year}`, `{Month}`, `{Day}` tokens; default: `"Meetings {Year}-{Month}"`)
+- `NotebookLmNotebookPattern` (notebook name pattern with case-insensitive `{Year}`, `{Month}`, `{Day}` tokens; default: `"Meetings {Year}{Month}"`)
 - `NotebookLmNotebookCache` (cached `displayName -> notebooks/{id}` map, auto-invalidated on 404 or sign-out)
 
 ### Persistence

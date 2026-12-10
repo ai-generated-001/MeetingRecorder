@@ -155,18 +155,19 @@ public sealed class NotebookLmSyncService : ICloudSyncService, IDisposable
 
     /// <summary>
     /// Resolves the notebook name using the configured pattern and date/time.
+    /// Token replacement ({Year}, {Month}, {Day}) is case-insensitive.
     /// </summary>
     public static string ResolveNotebookName(string pattern, DateTime dateTime)
     {
         if (string.IsNullOrWhiteSpace(pattern))
         {
-            pattern = "Meetings {Year}-{Month}";
+            pattern = "Meetings {Year}{Month}";
         }
 
         return pattern
-            .Replace("{Year}", dateTime.ToString("yyyy"))
-            .Replace("{Month}", dateTime.ToString("MM"))
-            .Replace("{Day}", dateTime.ToString("dd"))
+            .Replace("{Year}", dateTime.ToString("yyyy"), StringComparison.OrdinalIgnoreCase)
+            .Replace("{Month}", dateTime.ToString("MM"), StringComparison.OrdinalIgnoreCase)
+            .Replace("{Day}", dateTime.ToString("dd"), StringComparison.OrdinalIgnoreCase)
             .Trim();
     }
 

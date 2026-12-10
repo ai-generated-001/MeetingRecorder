@@ -152,7 +152,7 @@ MeetingRecorder can automatically upload your meeting recordings and transcripts
 1. Open **Settings** and navigate to the **Google Drive** (Cloud Sync) tab.
 2. In the **Google Account** card, click **Sign In** to authenticate once with both Google Drive and NotebookLM permissions.
 3. In the **NotebookLM (Gemini Notebook)** card, enable **Enable NotebookLM Upload**.
-4. (Optional) Customize the **Notebook Name Pattern** (default: `Meetings {Year}-{Month}`). Tokens `{Year}`, `{Month}`, and `{Day}` are replaced with the current date at upload time.
+4. (Optional) Customize the **Notebook Name Pattern** (default: `Meetings {Year}{Month}`). Tokens `{Year}`, `{Month}`, and `{Day}` are case-insensitive and replaced with the current date at upload time.
 
 ### How it Works
 After each recording session, the audio file (`.mp3`/`.wav`, up to 200 MiB) and transcript (`.md`) are uploaded via the official `sources:upload` endpoint (using resumable upload for larger files and simple media upload for small files) into the resolved or newly created notebook. Resolved notebook resource names are cached locally and automatically re-resolved if a notebook is deleted remotely.

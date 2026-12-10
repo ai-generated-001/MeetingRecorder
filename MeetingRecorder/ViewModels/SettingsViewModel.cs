@@ -122,7 +122,7 @@ public partial class SettingsViewModel : ObservableObject
     private bool _notebookLmEnabled;
 
     [ObservableProperty]
-    private string _notebookLmNotebookPattern = "Meetings {Year}-{Month}";
+    private string _notebookLmNotebookPattern = "Meetings {Year}{Month}";
 
     [ObservableProperty]
     private bool _isGoogleSignedIn;
@@ -249,7 +249,7 @@ public partial class SettingsViewModel : ObservableObject
 
         NotebookLmEnabled = _settings.NotebookLmEnabled;
         NotebookLmNotebookPattern = string.IsNullOrWhiteSpace(_settings.NotebookLmNotebookPattern)
-            ? "Meetings {Year}-{Month}"
+            ? "Meetings {Year}{Month}"
             : _settings.NotebookLmNotebookPattern;
 
         InsightsEnabled = _settings.InsightsEnabled;
@@ -604,14 +604,16 @@ public partial class SettingsViewModel : ObservableObject
             MessageBoxImage.Information);
     }
 
-    [RelayCommand]
+    private int _loginAttemptId;
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoginAsync(object? parameter)
     {
         var passwordBox = parameter as System.Windows.Controls.PasswordBox;
         string clientId = GoogleClientId.Trim();
         string clientSecret = passwordBox?.Password ?? "";
 
-        IsUiEnabled = false;
+        int attemptId = Interlocked.Increment(ref _loginAttemptId);
         GoogleDriveStatus = Resources.GoogleDriveSigningIn;
         GoogleDriveStatusForeground = System.Windows.Media.Brushes.Orange;
 
@@ -620,6 +622,11 @@ public partial class SettingsViewModel : ObservableObject
             if (_googleAuthService != null)
             {
                 var status = await _googleAuthService.LoginAsync(clientId, clientSecret, CancellationToken.None);
+                if (attemptId != Volatile.Read(ref _loginAttemptId))
+                {
+                    return;
+                }
+
                 GoogleDriveStatus = status;
                 GoogleDriveStatusForeground = System.Windows.Media.Brushes.Green;
                 IsGoogleSignedIn = true;
@@ -636,10 +643,18 @@ public partial class SettingsViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            await RefreshLoginStatusAsync();
+            if (attemptId == Volatile.Read(ref _loginAttemptId))
+            {
+                await RefreshLoginStatusAsync();
+            }
         }
         catch (Exception ex)
         {
+            if (attemptId != Volatile.Read(ref _loginAttemptId))
+            {
+                return;
+            }
+
             Debug.WriteLine($"Error during Google login: {ex.Message}");
             System.Windows.MessageBox.Show(
                 System.Windows.Application.Current.MainWindow,
@@ -649,10 +664,6 @@ public partial class SettingsViewModel : ObservableObject
                 MessageBoxImage.Warning);
 
             await RefreshLoginStatusAsync();
-        }
-        finally
-        {
-            IsUiEnabled = true;
         }
     }
 
@@ -789,7 +800,7 @@ public partial class SettingsViewModel : ObservableObject
 
         _settings.NotebookLmEnabled = CanEnableNotebookLm && NotebookLmEnabled;
         _settings.NotebookLmNotebookPattern = string.IsNullOrWhiteSpace(NotebookLmNotebookPattern)
-            ? "Meetings {Year}-{Month}"
+            ? "Meetings {Year}{Month}"
             : NotebookLmNotebookPattern.Trim();
 
         if (credentialsChanged)
@@ -841,6 +852,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public void Cleanup()
     {
+        _googleAuthService?.CancelLogin();
         _cloudSyncService.OrganizeProgressChanged -= OnOrganizeProgressChanged;
 
         if (_audioDeviceService != null)

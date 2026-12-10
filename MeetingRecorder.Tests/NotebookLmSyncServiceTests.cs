@@ -39,11 +39,11 @@ public class NotebookLmSyncServiceTests : IDisposable
     }
 
     [Fact]
-    public void ResolveNotebookName_ReplacesYearAndMonth()
+    public void ResolveNotebookName_ReplacesYearAndMonth_CaseInsensitively()
     {
         var date = new DateTime(2026, 9, 15);
-        var result = NotebookLmSyncService.ResolveNotebookName("Meetings {Year}-{Month}", date);
-        result.Should().Be("Meetings 2026-09");
+        NotebookLmSyncService.ResolveNotebookName("Meetings {Year}{Month}", date).Should().Be("Meetings 202609");
+        NotebookLmSyncService.ResolveNotebookName("Meetings {year}{month}", date).Should().Be("Meetings 202609");
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class NotebookLmSyncServiceTests : IDisposable
     {
         var date = new DateTime(2026, 4, 2);
         var result = NotebookLmSyncService.ResolveNotebookName("", date);
-        result.Should().Be("Meetings 2026-04");
+        result.Should().Be("Meetings 202604");
     }
 
     [Fact]

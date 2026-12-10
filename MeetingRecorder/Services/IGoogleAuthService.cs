@@ -50,8 +50,14 @@ public interface IGoogleAuthService
 
     /// <summary>
     /// Forces an interactive OAuth 2.0 login requesting both Google Drive and Gemini Notebook scopes.
+    /// Any previously pending interactive login attempt is cancelled automatically.
     /// </summary>
     Task<string> LoginAsync(string clientId, string clientSecret, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Cancels any currently pending interactive browser login attempt.
+    /// </summary>
+    void CancelLogin();
 
     /// <summary>
     /// Signs out by deleting stored DPAPI tokens and resetting cached credentials.
