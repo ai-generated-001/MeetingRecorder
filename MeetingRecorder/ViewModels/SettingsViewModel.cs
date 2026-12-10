@@ -178,6 +178,13 @@ public partial class SettingsViewModel : ObservableObject
         var version = GitHubUpdateService.GetCurrentVersion();
         UpdateStatusText = string.Format("Version: {0}", version);
 
+        var initialMicId = _settings.RememberMicrophoneDevice
+            ? (_settings.MicrophoneDeviceId ?? "")
+            : ((_serviceProvider?.GetService(typeof(MainViewModel)) as MainViewModel)?.SelectedMicrophoneDeviceId ?? _settings.MicrophoneDeviceId ?? "");
+        _isLoadingMicrophones = true;
+        SelectedMicrophoneDeviceId = initialMicId;
+        _isLoadingMicrophones = false;
+
         LoadMicrophones();
 
         // Asynchronously load the initial status
@@ -190,13 +197,32 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     private bool _isLoadingMicrophones;
+    private AudioDeviceItem? _selectedMicrophone;
+
+    public AudioDeviceItem? SelectedMicrophone
+    {
+        get => _selectedMicrophone;
+        set
+        {
+            if (_isLoadingMicrophones || value == null) return;
+            if (SelectedMicrophoneDeviceId != value.Id)
+            {
+                SelectedMicrophoneDeviceId = value.Id;
+            }
+            else if (!Equals(_selectedMicrophone, value))
+            {
+                _selectedMicrophone = value;
+                OnPropertyChanged();
+            }
+        }
+    }
 
     public void LoadMicrophones()
     {
+        bool fellBackToDefault = false;
         _isLoadingMicrophones = true;
         try
         {
-            AvailableMicrophones.Clear();
             IReadOnlyList<AudioDeviceItem> devices;
             if (_audioDeviceService != null)
             {
@@ -210,7 +236,10 @@ public partial class SettingsViewModel : ObservableObject
                     using var enumerator = new MMDeviceEnumerator();
                     foreach (var d in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
                     {
-                        items.Add(new AudioDeviceItem(d.FriendlyName, d.ID));
+                        using (d)
+                        {
+                            items.Add(new AudioDeviceItem(d.FriendlyName, d.ID));
+                        }
                     }
                     devices = items;
                 }
@@ -220,27 +249,34 @@ public partial class SettingsViewModel : ObservableObject
                 }
             }
 
-            foreach (var device in devices)
+            MainViewModel.SyncMicrophoneList(AvailableMicrophones, devices);
+
+            var currentTargetId = SelectedMicrophoneDeviceId ?? "";
+            if (!AvailableMicrophones.Any(m => m.Id == currentTargetId))
             {
-                AvailableMicrophones.Add(device);
+                fellBackToDefault = !string.IsNullOrEmpty(currentTargetId);
+                SelectedMicrophoneDeviceId = "";
+            }
+            else
+            {
+                SelectedMicrophoneDeviceId = currentTargetId;
             }
 
-            var targetId = AvailableMicrophones.Any(m => m.Id == _settings.MicrophoneDeviceId)
-                ? _settings.MicrophoneDeviceId
-                : "";
-
-            SelectedMicrophoneDeviceId = targetId;
+            _selectedMicrophone = AvailableMicrophones.FirstOrDefault(m => m.Id == SelectedMicrophoneDeviceId)
+                ?? AvailableMicrophones.FirstOrDefault();
+            OnPropertyChanged(nameof(SelectedMicrophone));
+            OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
         }
         finally
         {
             _isLoadingMicrophones = false;
         }
 
-        if (!AvailableMicrophones.Any(m => m.Id == _settings.MicrophoneDeviceId))
+        if (fellBackToDefault)
         {
             ApplyMicrophoneChange("");
         }
-        else if (string.IsNullOrEmpty(_settings.MicrophoneDeviceId) && _audioRecorder?.IsRecording == true)
+        else if (string.IsNullOrEmpty(SelectedMicrophoneDeviceId) && _audioRecorder?.IsRecording == true)
         {
             _audioRecorder.SwitchMicrophone("");
         }
@@ -254,6 +290,13 @@ public partial class SettingsViewModel : ObservableObject
     partial void OnSelectedMicrophoneDeviceIdChanged(string value)
     {
         if (_isLoadingMicrophones) return;
+        var matchingItem = AvailableMicrophones.FirstOrDefault(m => m.Id == (value ?? ""))
+            ?? AvailableMicrophones.FirstOrDefault();
+        if (!Equals(_selectedMicrophone, matchingItem))
+        {
+            _selectedMicrophone = matchingItem;
+            OnPropertyChanged(nameof(SelectedMicrophone));
+        }
         ApplyMicrophoneChange(value);
     }
 
@@ -323,17 +366,20 @@ public partial class SettingsViewModel : ObservableObject
         }
         ExecuteOnUIThread(() =>
         {
-            if (SelectedMicrophoneDeviceId != newVal)
+            _isLoadingMicrophones = true;
+            try
             {
-                _isLoadingMicrophones = true;
-                try
+                if (SelectedMicrophoneDeviceId != newVal)
                 {
                     SelectedMicrophoneDeviceId = newVal;
                 }
-                finally
-                {
-                    _isLoadingMicrophones = false;
-                }
+                _selectedMicrophone = AvailableMicrophones.FirstOrDefault(m => m.Id == newVal)
+                    ?? AvailableMicrophones.FirstOrDefault();
+                OnPropertyChanged(nameof(SelectedMicrophone));
+            }
+            finally
+            {
+                _isLoadingMicrophones = false;
             }
         });
     }
@@ -392,7 +438,7 @@ public partial class SettingsViewModel : ObservableObject
             }
         }
 
-        // Clear persisted Drive folder ID and NotebookLM cache since the user
+        // Clear persisted Drive folder ID and Gemini Notebook cache since the user
         // may sign in with a different Google account.
         _settings.GoogleDriveFolderId = "";
         _settings.NotebookLmNotebookCache.Clear();
@@ -606,7 +652,7 @@ public partial class SettingsViewModel : ObservableObject
         App.ApplyTheme(_settings.Theme);
         App.ApplyStartupSetting(_settings.StartWithWindows);
         App.SaveSettings(_settings);
-        _audioRecorder?.SwitchMicrophone(_settings.MicrophoneDeviceId);
+        _audioRecorder?.SwitchMicrophone(SelectedMicrophoneDeviceId ?? "");
 
         RequestClose?.Invoke(this, true);
     }

@@ -8,7 +8,7 @@ MeetingRecorder is a lightweight WPF desktop app that runs primarily from the sy
 - **Language:** C# 14
 - **UI Framework:** WPF + MVVM (CommunityToolkit.Mvvm)
 - **Audio Library:** NAudio (WASAPI + LAME)
-- **NotebookLM Sync:** Official Google Gemini Notebook REST API (`notebook.googleapis.com/v1`) over `HttpClient` + OAuth 2.0
+- **Gemini Notebook Sync:** Official Google Gemini Notebook REST API (`notebook.googleapis.com/v1`) over `HttpClient` + OAuth 2.0
 - **DI Container:** Microsoft.Extensions.DependencyInjection
 - **Target OS:** Windows 10/11
 
@@ -40,22 +40,25 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
      - `RecordingStopped`
      - `StateChanged(SessionStateChangedEventArgs)`
    - Applies debounce and supports manual stop behaviour while continuing monitoring.
-   - Optionally accepts an `ICloudSyncService` for NotebookLM uploads (injected as `NotebookLmSyncService`).
+   - Optionally accepts an `ICloudSyncService` for Gemini Notebook uploads (injected as `NotebookLmSyncService`).
 
 3. **WasapiRecorder (`IAudioRecorder`)**
    - Captures system audio via `WasapiLoopbackCapture`.
-   - Captures microphone via `WasapiCapture` using the device selected in `AppSettings.MicrophoneDeviceId` (falls back to the system default when empty).
+   - Captures microphone via `WasapiCapture` using the active selected device (or `AppSettings.MicrophoneDeviceId`), falling back to `IAudioDeviceService.GetDefaultMicrophoneId()` and Windows default capture roles (`Role.Console`, `Role.Multimedia`, `Role.Communications`) when using System Default.
+   - Tracks the active microphone separately from persisted `AppSettings.MicrophoneDeviceId` when `RememberMicrophoneDevice` is disabled.
    - Resamples streams to a common format and mixes in real time.
    - Writes output as MP3 (`LameMP3FileWriter`) or WAV (`WaveFileWriter`).
 
 4. **AudioDeviceService (`IAudioDeviceService`)**
    - Enumerates active capture (microphone) endpoints via `MMDeviceEnumerator`.
    - Implements `IMMNotificationClient` to raise `DevicesChanged` and `DefaultDeviceChanged` events when the OS audio device topology changes (device added/removed/renamed, default changed).
+   - Tracks the preferred default capture role (`Role.Console` by default to match Windows Sound Settings, following standalone `Role.Communications` updates such as Bluetooth HFP headset connections) so default device changes consistently resolve to the newly active device.
    - Exposes `GetAvailableMicrophones()` returning a list of `AudioDeviceItem` (name + device ID), always prepending the localised "System Default" entry.
 
 5. **MainViewModel**
    - Bridges coordinator, recorder, and cloud sync services.
    - Starts monitoring on app startup (outside design mode).
+   - Synchronizes `AvailableMicrophones` in place and binds `SelectedMicrophone` (`SelectedItem`) so device refreshes (e.g. connecting/disconnecting a Bluetooth headset) preserve or update the ComboBox selection reliably without losing selection.
    - Tracks cloud sync status, Google Drive organise progress, and mic-warning transient messages.
    - Exposes commands: start/stop monitoring, stop recording, open folder/settings/log, exit.
 
@@ -76,11 +79,11 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 
 9. **GoogleAuthService (`IGoogleAuthService`) & GoogleDriveSyncService (`ICloudSyncService`, `IGoogleDriveAccountService`)**
    - `GoogleAuthService` provides unified Google OAuth 2.0 authentication requesting both `drive.file` and `https://www.googleapis.com/auth/notebook` scopes, storing tokens encrypted locally using Windows DPAPI (`DpapiFileDataStore`) under `%LocalAppData%\MeetingRecorder\token.json`.
-   - Detects pre-refactor Drive-only tokens via `HasNotebookScopeAsync()` so the UI can prompt users to re-sign in for NotebookLM access.
+   - Detects pre-refactor Drive-only tokens via `HasNotebookScopeAsync()` so the UI can prompt users to re-sign in for Gemini Notebook access.
    - `GoogleDriveSyncService` implements a thread-safe, non-blocking background queue using `System.Threading.Channels.Channel<string>`, finds or creates the configured target folder, and caches the resolved Drive folder ID in `AppSettings.GoogleDriveFolderId`.
 
-10. **NotebookLmSyncService (`ICloudSyncService`)**
-    - Uploads audio recordings (`.mp3`/`.wav`, up to 200 MiB) to Google Gemini Notebook (NotebookLM) via the official REST API (`https://notebook.googleapis.com/v1` and `https://notebook.googleapis.com/upload/v1/{parent}/sources:upload`).
+10. **NotebookLmSyncService (`INotebookLmSyncService`, `ICloudSyncService`)**
+    - Uploads audio recordings (`.mp3`/`.wav`, up to 200 MiB) to Google Gemini Notebook via the official REST API (`https://notebook.googleapis.com/v1` and `https://notebook.googleapis.com/upload/v1/{parent}/sources:upload`).
     - Uses `IGoogleAuthService` for OAuth 2.0 Bearer tokens and a `System.Threading.Channels.Channel<string>` background queue with 3-attempt exponential backoff.
     - Resolves or creates a target notebook using a date-based pattern (`{Year}`, `{Month}`, `{Day}`), paginating `GET /v1/notebooks` and caching `displayName -> notebooks/{id}` in `AppSettings.NotebookLmNotebookCache` (auto-invalidated on `404` or sign-out).
     - Uses resumable upload (`uploadType=resumable`) for larger files (`> 5 MiB`) and simple media upload (`uploadType=media`) for small files.
@@ -94,7 +97,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 
 13. **SettingsViewModel**
     - Bridges settings configuration state with `SettingsWindow`.
-    - Provides controls for directory browsing, microphone device selection, theme selection, unified Google OAuth sign-in/sign-out, and Google Drive & NotebookLM sync configuration.
+    - Provides controls for directory browsing, microphone device selection, theme selection, unified Google OAuth sign-in/sign-out, and Google Drive & Gemini Notebook sync configuration.
     - Saves settings on request and handles language transitions at runtime.
 
 14. **GitHubUpdateService (`IUpdateService`)**
@@ -109,7 +112,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 4. `SessionCoordinator` raises `RecordingRequested` (with the sanitized window-title filename) and transitions to `Recording`.
 5. `MainViewModel` starts `IAudioRecorder` with the generated output path and format.
 6. On meeting inactivity beyond debounce, `AudioSessionDetector` triggers `MeetingEnded`.
-7. `SessionCoordinator` transitions to `Saving`, raises `RecordingStopped` (flushing recorder files), evaluates discard conditions (duration < 10 s or file too small), and — if kept — enqueues the recording for Google Drive and/or NotebookLM sync, then returns to `Detecting` (or `Idle` if monitoring stopped).
+7. `SessionCoordinator` transitions to `Saving`, raises `RecordingStopped` (flushing recorder files), evaluates discard conditions (duration < 10 s or file too small), and — if kept — enqueues the recording for Google Drive and/or Gemini Notebook sync, then returns to `Detecting` (or `Idle` if monitoring stopped).
 
 ## 5. Configuration Model
 `AppSettings` controls:
@@ -129,7 +132,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 - `StartWithWindows` (enable/disable auto-start with Windows via HKCU Registry Run key)
 - `AutoCheckUpdates` (enable/disable automatic checking for updates on startup)
 - `SkippedVersion` (version string the user decided to skip prompting)
-- `NotebookLmEnabled` (enable/disable NotebookLM sync)
+- `NotebookLmEnabled` (enable/disable Gemini Notebook sync)
 - `NotebookLmNotebookPattern` (notebook name pattern with case-insensitive `{Year}`, `{Month}`, `{Day}` tokens; default: `"Meetings {Year}{Month}"`)
 - `NotebookLmNotebookCache` (cached `displayName -> notebooks/{id}` map, auto-invalidated on 404 or sign-out)
 

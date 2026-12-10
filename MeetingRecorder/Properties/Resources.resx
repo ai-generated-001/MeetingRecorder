@@ -201,7 +201,7 @@
     <value>Google Drive</value>
   </data>
   <data name="NotebookLmUploadLabel" xml:space="preserve">
-    <value>NotebookLM</value>
+    <value>Gemini Notebook</value>
   </data>
   <data name="UploadStatusIdle" xml:space="preserve">
     <value>Ready</value>
@@ -315,7 +315,7 @@
     <value>Remember microphone input device</value>
   </data>
   <data name="MicrophoneDefault" xml:space="preserve">
-    <value>System Default (Communications)</value>
+    <value>System Default</value>
   </data>
   <data name="MicrophoneDefaultWithDevice" xml:space="preserve">
     <value>System Default ({0})</value>
@@ -333,7 +333,7 @@
     <value>Google Account</value>
   </data>
   <data name="GoogleAccountDescription" xml:space="preserve">
-    <value>Sign in once with your Google account to sync recordings to Google Drive and NotebookLM.</value>
+    <value>Sign in once with your Google account to sync recordings to Google Drive and Gemini Notebook.</value>
   </data>
   <data name="GoogleSignOutButton" xml:space="preserve">
     <value>Sign Out</value>
@@ -342,13 +342,13 @@
     <value>Sync recordings to your Google Drive automatically.</value>
   </data>
   <data name="NotebookLmSection" xml:space="preserve">
-    <value>NotebookLM (Gemini Notebook)</value>
+    <value>Gemini Notebook</value>
   </data>
   <data name="NotebookLmDescription" xml:space="preserve">
     <value>Automatically upload recordings to Google Gemini Notebook using the official API.</value>
   </data>
   <data name="NotebookLmEnabledLabel" xml:space="preserve">
-    <value>Enable NotebookLM Upload</value>
+    <value>Enable Gemini Notebook Upload</value>
   </data>
   <data name="NotebookLmPatternLabel" xml:space="preserve">
     <value>Notebook Name Pattern:</value>
@@ -360,9 +360,9 @@
     <value>Note: During Public Preview, the Gemini Notebook API requires a personal Google account (Workspace accounts are not yet supported).</value>
   </data>
   <data name="NotebookLmSignInRequired" xml:space="preserve">
-    <value>Sign in to your Google account above to enable NotebookLM uploads.</value>
+    <value>Sign in to your Google account above to enable Gemini Notebook uploads.</value>
   </data>
   <data name="NotebookLmReauthRequired" xml:space="preserve">
-    <value>Your current Google session does not include NotebookLM permissions. Please click 'Sign In' above to grant access.</value>
+    <value>Your current Google session does not include Gemini Notebook permissions. Please click 'Sign In' above to grant access.</value>
   </data>
 </root>

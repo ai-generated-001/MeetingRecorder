@@ -150,7 +150,7 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
 
     public void StartOrganizeExistingFiles()
     {
-        // NotebookLM does not organize historical files like Drive
+        // Gemini Notebook does not organize historical files like Drive
     }
 
     /// <summary>
@@ -235,7 +235,7 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
         if (!await _authService.IsSignedInAsync(cancellationToken))
         {
             throw new InvalidOperationException(
-                "NotebookLM upload skipped: not signed in to Google. Please sign in from Settings.");
+                "Gemini Notebook upload skipped: not signed in to Google. Please sign in from Settings.");
         }
 
         const int maxAttempts = 3;
@@ -555,7 +555,7 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
             HttpStatusCode.Unauthorized =>
                 $"Gemini Notebook API authentication failed (401) while trying to {operation}. Please re-sign in from Settings.",
             HttpStatusCode.Forbidden =>
-                $"Gemini Notebook API access denied (403) while trying to {operation}. Please re-sign in from Settings to grant NotebookLM permissions, and ensure you are using a personal Google account (Workspace accounts are not yet supported in Public Preview). Details: {Truncate(responseBody)}",
+                $"Gemini Notebook API access denied (403) while trying to {operation}. Please re-sign in from Settings to grant Gemini Notebook permissions, and ensure you are using a personal Google account (Workspace accounts are not yet supported in Public Preview). Details: {Truncate(responseBody)}",
             HttpStatusCode.TooManyRequests =>
                 $"Gemini Notebook API rate limit exceeded (429) while trying to {operation}. Details: {Truncate(responseBody)}",
             _ =>

@@ -95,9 +95,9 @@ public class AppSettings
     /// </summary>
     public string SkippedVersion { get; set; } = "";
 
-    // NotebookLM (Gemini Notebook) Settings
+    // Gemini Notebook Settings
     /// <summary>
-    /// When true, recordings are uploaded to Google Gemini Notebook (NotebookLM)
+    /// When true, recordings are uploaded to Google Gemini Notebook
     /// using the official Gemini Notebook REST API.
     /// Requires Google OAuth sign-in with the notebook scope.
     /// </summary>

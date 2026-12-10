@@ -430,6 +430,162 @@ public class MicrophoneSelectionTests : IDisposable
         _settings.MicrophoneDeviceId.Should().BeEmpty();
     }
 
+    [Fact]
+    public void MainViewModel_BluetoothHeadsetConnected_UpdatesDefaultSelectedMicrophoneItem()
+    {
+        _settings.MicrophoneDeviceId = "";
+        using var vm = CreateMainViewModel();
+
+        vm.SelectedMicrophone.Should().Be(new AudioDeviceItem("System Default (Headset)", ""));
+
+        var propertyChanges = new List<string?>();
+        vm.PropertyChanged += (_, e) => propertyChanges.Add(e.PropertyName);
+
+        _audioDeviceMock.Setup(x => x.GetAvailableMicrophones()).Returns(new List<AudioDeviceItem>
+        {
+            new("System Default (Bluetooth Headset)", ""),
+            new("Headset Mic", "device-headset-id"),
+            new("USB Microphone", "device-usb-id"),
+            new("Bluetooth Headset", "device-bt-id")
+        });
+
+        _audioDeviceMock.Raise(x => x.DefaultDeviceChanged += null, EventArgs.Empty);
+
+        vm.SelectedMicrophoneDeviceId.Should().Be("");
+        vm.SelectedMicrophone.Should().Be(new AudioDeviceItem("System Default (Bluetooth Headset)", ""));
+        vm.AvailableMicrophones.Should().Contain(vm.SelectedMicrophone!);
+        propertyChanges.Should().Contain(nameof(MainViewModel.SelectedMicrophone));
+    }
+
+    [Fact]
+    public void MainViewModel_SelectedSpecificMicrophoneDisconnected_FallsBackAndPersistsDefault()
+    {
+        _settings.MicrophoneDeviceId = "device-usb-id";
+        _settings.RememberMicrophoneDevice = true;
+        using var vm = CreateMainViewModel();
+
+        vm.SelectedMicrophoneDeviceId.Should().Be("device-usb-id");
+        vm.SelectedMicrophone.Should().Be(new AudioDeviceItem("USB Microphone", "device-usb-id"));
+        _recorderMock.Invocations.Clear();
+
+        _audioDeviceMock.Setup(x => x.GetAvailableMicrophones()).Returns(new List<AudioDeviceItem>
+        {
+            new("System Default (Headset)", ""),
+            new("Headset Mic", "device-headset-id")
+        });
+
+        _audioDeviceMock.Raise(x => x.DevicesChanged += null, EventArgs.Empty);
+
+        vm.SelectedMicrophoneDeviceId.Should().Be("");
+        vm.SelectedMicrophone.Should().Be(new AudioDeviceItem("System Default (Headset)", ""));
+        _settings.MicrophoneDeviceId.Should().Be("");
+        _recorderMock.Verify(r => r.SwitchMicrophone(""), Times.Once);
+    }
+
+    [Fact]
+    public void SettingsViewModel_BluetoothHeadsetConnected_UpdatesSelectedMicrophoneItem()
+    {
+        var cloudSyncMock = new Mock<ICloudSyncService>();
+        var updateMock = new Mock<IUpdateService>();
+
+        _settings.MicrophoneDeviceId = "";
+        var vm = new SettingsViewModel(
+            _settings,
+            cloudSyncMock.Object,
+            _serviceProviderMock.Object,
+            updateMock.Object,
+            _audioDeviceMock.Object,
+            audioRecorder: _recorderMock.Object);
+
+        vm.SelectedMicrophone.Should().Be(new AudioDeviceItem("System Default (Headset)", ""));
+
+        _audioDeviceMock.Setup(x => x.GetAvailableMicrophones()).Returns(new List<AudioDeviceItem>
+        {
+            new("System Default (Bluetooth Headset)", ""),
+            new("Headset Mic", "device-headset-id"),
+            new("Bluetooth Headset", "device-bt-id")
+        });
+
+        _audioDeviceMock.Raise(x => x.DefaultDeviceChanged += null, EventArgs.Empty);
+
+        vm.SelectedMicrophoneDeviceId.Should().Be("");
+        vm.SelectedMicrophone.Should().Be(new AudioDeviceItem("System Default (Bluetooth Headset)", ""));
+        vm.AvailableMicrophones.Should().Contain(vm.SelectedMicrophone!);
+    }
+
+    [Fact]
+    public void SettingsViewModel_DevicesChanged_WhenRememberMicrophoneDeviceIsFalse_PreservesSelectedDevice()
+    {
+        var cloudSyncMock = new Mock<ICloudSyncService>();
+        var updateMock = new Mock<IUpdateService>();
+
+        _settings.RememberMicrophoneDevice = false;
+        _settings.MicrophoneDeviceId = "";
+
+        var vm = new SettingsViewModel(
+            _settings,
+            cloudSyncMock.Object,
+            _serviceProviderMock.Object,
+            updateMock.Object,
+            _audioDeviceMock.Object,
+            audioRecorder: _recorderMock.Object);
+
+        vm.SelectedMicrophone = vm.AvailableMicrophones.Single(m => m.Id == "device-usb-id");
+        vm.SelectedMicrophoneDeviceId.Should().Be("device-usb-id");
+
+        _audioDeviceMock.Setup(x => x.GetAvailableMicrophones()).Returns(new List<AudioDeviceItem>
+        {
+            new("System Default (Bluetooth Headset)", ""),
+            new("Headset Mic", "device-headset-id"),
+            new("USB Microphone", "device-usb-id"),
+            new("Bluetooth Headset", "device-bt-id")
+        });
+
+        _audioDeviceMock.Raise(x => x.DevicesChanged += null, EventArgs.Empty);
+
+        vm.SelectedMicrophoneDeviceId.Should().Be("device-usb-id");
+        vm.SelectedMicrophone.Should().Be(new AudioDeviceItem("USB Microphone", "device-usb-id"));
+    }
+
+    [Fact]
+    public void WasapiRecorder_SwitchMicrophone_WhenRememberMicrophoneDeviceIsFalse_DoesNotMutateSettings()
+    {
+        var settings = new AppSettings { RememberMicrophoneDevice = false, MicrophoneDeviceId = "" };
+        using var recorder = new WasapiRecorder(settings);
+
+        var result = recorder.SwitchMicrophone("new-device-id");
+
+        result.Should().BeTrue();
+        settings.MicrophoneDeviceId.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DefaultCaptureRoleTracker_PrefersConsoleByDefaultAndFollowsRoleChanges()
+    {
+        var tracker = new DefaultCaptureRoleTracker();
+
+        tracker.GetRoleOrder().Should().ContainInOrder(
+            NAudio.CoreAudioApi.Role.Console,
+            NAudio.CoreAudioApi.Role.Multimedia,
+            NAudio.CoreAudioApi.Role.Communications);
+
+        // Standalone Communications change (e.g. Bluetooth HFP assigned only to Communications)
+        tracker.RecordDefaultDeviceChange(NAudio.CoreAudioApi.Role.Communications, 1000);
+        tracker.GetRoleOrder()[0].Should().Be(NAudio.CoreAudioApi.Role.Communications);
+
+        // Windows Sound Settings input change (Console + Multimedia)
+        tracker.RecordDefaultDeviceChange(NAudio.CoreAudioApi.Role.Console, 2000);
+        tracker.GetRoleOrder()[0].Should().Be(NAudio.CoreAudioApi.Role.Console);
+
+        // Simultaneous Communications notification within 500ms keeps Console preferred
+        tracker.RecordDefaultDeviceChange(NAudio.CoreAudioApi.Role.Communications, 2050);
+        tracker.GetRoleOrder()[0].Should().Be(NAudio.CoreAudioApi.Role.Console);
+
+        // Later standalone Communications change switches back to Communications
+        tracker.RecordDefaultDeviceChange(NAudio.CoreAudioApi.Role.Communications, 3000);
+        tracker.GetRoleOrder()[0].Should().Be(NAudio.CoreAudioApi.Role.Communications);
+    }
+
     public void Dispose()
     {
         if (File.Exists(_tempSettingsPath))

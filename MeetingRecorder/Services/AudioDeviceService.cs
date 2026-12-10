@@ -10,6 +10,7 @@ namespace MeetingRecorder.Services;
 public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
 {
     private readonly MMDeviceEnumerator _enumerator;
+    private readonly DefaultCaptureRoleTracker _roleTracker = new();
     private bool _isDisposed;
 
     public event EventHandler? DevicesChanged;
@@ -32,7 +33,7 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
     {
         try
         {
-            var device = GetDefaultDeviceInternal();
+            using var device = GetDefaultDeviceInternal();
             return device?.FriendlyName ?? "";
         }
         catch (Exception ex)
@@ -46,7 +47,7 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
     {
         try
         {
-            var device = GetDefaultDeviceInternal();
+            using var device = GetDefaultDeviceInternal();
             return device?.ID;
         }
         catch (Exception ex)
@@ -73,7 +74,10 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
             var endpoints = _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
             foreach (var device in endpoints)
             {
-                list.Add(new AudioDeviceItem(device.FriendlyName, device.ID));
+                using (device)
+                {
+                    list.Add(new AudioDeviceItem(device.FriendlyName, device.ID));
+                }
             }
         }
         catch (Exception ex)
@@ -84,29 +88,38 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
         return list;
     }
 
+    internal Role[] GetDefaultRoleOrder() => _roleTracker.GetRoleOrder();
+
     private MMDevice? GetDefaultDeviceInternal()
     {
-        try
-        {
-            return _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
-        }
-        catch
+        foreach (var role in _roleTracker.GetRoleOrder())
         {
             try
             {
-                return _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+                var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, role);
+                if (device != null)
+                {
+                    if (device.State == DeviceState.Active)
+                    {
+                        return device;
+                    }
+                    device.Dispose();
+                }
             }
             catch
             {
-                return null;
+                // Try next role
             }
         }
+
+        return null;
     }
 
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
         if (flow == DataFlow.Capture && (role == Role.Communications || role == Role.Console || role == Role.Multimedia))
         {
+            _roleTracker.RecordDefaultDeviceChange(role, Environment.TickCount64);
             DefaultDeviceChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -151,5 +164,46 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
             _enumerator.Dispose();
             _isDisposed = true;
         }
+    }
+}
+
+internal sealed class DefaultCaptureRoleTracker
+{
+    private readonly object _lock = new();
+    private Role _preferredRole = Role.Console;
+    private long _lastConsoleChangeTicks;
+
+    public void RecordDefaultDeviceChange(Role role, long timestampMs)
+    {
+        lock (_lock)
+        {
+            if (role == Role.Console || role == Role.Multimedia)
+            {
+                _preferredRole = Role.Console;
+                _lastConsoleChangeTicks = timestampMs;
+            }
+            else if (role == Role.Communications)
+            {
+                // If Windows did not just change Console/Multimedia together (e.g. a Bluetooth HFP headset
+                // was auto-assigned only as the Communications default), follow the Communications role.
+                if (_lastConsoleChangeTicks == 0 || timestampMs - _lastConsoleChangeTicks > 500)
+                {
+                    _preferredRole = Role.Communications;
+                }
+            }
+        }
+    }
+
+    public Role[] GetRoleOrder()
+    {
+        Role primaryRole;
+        lock (_lock)
+        {
+            primaryRole = _preferredRole;
+        }
+
+        return primaryRole == Role.Communications
+            ? new[] { Role.Communications, Role.Console, Role.Multimedia }
+            : new[] { Role.Console, Role.Multimedia, Role.Communications };
     }
 }

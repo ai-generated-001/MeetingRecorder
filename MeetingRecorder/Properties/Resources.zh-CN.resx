@@ -201,7 +201,7 @@
     <value>Google Drive</value>
   </data>
   <data name="NotebookLmUploadLabel" xml:space="preserve">
-    <value>NotebookLM</value>
+    <value>Gemini Notebook</value>
   </data>
   <data name="UploadStatusIdle" xml:space="preserve">
     <value>就绪</value>
@@ -315,7 +315,7 @@
     <value>记住麦克风输入设备</value>
   </data>
   <data name="MicrophoneDefault" xml:space="preserve">
-    <value>系统默认（通信设备）</value>
+    <value>系统默认</value>
   </data>
   <data name="MicrophoneDefaultWithDevice" xml:space="preserve">
     <value>系统默认（{0}）</value>
@@ -333,7 +333,7 @@
     <value>Google 账号</value>
   </data>
   <data name="GoogleAccountDescription" xml:space="preserve">
-    <value>登录一次 Google 账号，即可将录音同步至 Google 云端硬盘和 NotebookLM。</value>
+    <value>登录一次 Google 账号，即可将录音同步至 Google 云端硬盘和 Gemini Notebook。</value>
   </data>
   <data name="GoogleSignOutButton" xml:space="preserve">
     <value>退出登录</value>
@@ -342,13 +342,13 @@
     <value>自动将录音同步到您的 Google 云端硬盘。</value>
   </data>
   <data name="NotebookLmSection" xml:space="preserve">
-    <value>NotebookLM (Gemini 笔记本)</value>
+    <value>Gemini Notebook</value>
   </data>
   <data name="NotebookLmDescription" xml:space="preserve">
-    <value>通过官方 API 自动将录音上传到 Google Gemini 笔记本。</value>
+    <value>通过官方 API 自动将录音上传到 Google Gemini Notebook。</value>
   </data>
   <data name="NotebookLmEnabledLabel" xml:space="preserve">
-    <value>启用 NotebookLM 上传</value>
+    <value>启用 Gemini Notebook 上传</value>
   </data>
   <data name="NotebookLmPatternLabel" xml:space="preserve">
     <value>笔记本命名规则：</value>
@@ -357,12 +357,12 @@
     <value>支持的占位符：{Year}、{Month}、{Day}（例如 'Meetings {Year}{Month}' 将生成 'Meetings 202609'）</value>
   </data>
   <data name="NotebookLmPreviewNote" xml:space="preserve">
-    <value>注意：在公测期间，Gemini 笔记本 API 仅支持个人 Google 账号（暂不支持 Workspace 企业账号）。</value>
+    <value>注意：在公测期间，Gemini Notebook API 仅支持个人 Google 账号（暂不支持 Workspace 企业账号）。</value>
   </data>
   <data name="NotebookLmSignInRequired" xml:space="preserve">
-    <value>请先在上方登录您的 Google 账号以启用 NotebookLM 上传。</value>
+    <value>请先在上方登录您的 Google 账号以启用 Gemini Notebook 上传。</value>
   </data>
   <data name="NotebookLmReauthRequired" xml:space="preserve">
-    <value>当前 Google 登录会话未包含 NotebookLM 权限，请点击上方的“登录”重新授权。</value>
+    <value>当前 Google 登录会话未包含 Gemini Notebook 权限，请点击上方的“登录”重新授权。</value>
   </data>
 </root>

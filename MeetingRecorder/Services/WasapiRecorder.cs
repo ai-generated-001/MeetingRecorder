@@ -15,12 +15,14 @@ namespace MeetingRecorder.Services;
 public class WasapiRecorder : IAudioRecorder
 {
     private readonly AppSettings? _settings;
+    private readonly IAudioDeviceService? _audioDeviceService;
     private WasapiLoopbackCapture? _loopbackCapture;
     private WasapiCapture? _micCapture;
     private WaveFileWriter? _waveWriter;
     private LameMP3FileWriter? _mp3Writer;
     private OutputFormat _outputFormat;
     private string? _currentFilePath;
+    private string? _activeMicrophoneDeviceId;
     
     private BufferedWaveProvider? _loopbackBuffer;
     private BufferedWaveProvider? _micBuffer;
@@ -42,9 +44,10 @@ public class WasapiRecorder : IAudioRecorder
     public event EventHandler<string>? MicrophoneWarning;
     public event EventHandler? MicrophoneRestored;
 
-    public WasapiRecorder(AppSettings? settings = null)
+    public WasapiRecorder(AppSettings? settings = null, IAudioDeviceService? audioDeviceService = null)
     {
         _settings = settings;
+        _audioDeviceService = audioDeviceService;
     }
 
     public void Start(string filePath, OutputFormat format = OutputFormat.Mp3)
@@ -66,7 +69,7 @@ public class WasapiRecorder : IAudioRecorder
         _loopbackCapture = new WasapiLoopbackCapture();
         lock (_micLock)
         {
-            _micCapture = CreateMicCapture(_settings?.MicrophoneDeviceId);
+            _micCapture = CreateMicCapture(_activeMicrophoneDeviceId ?? _settings?.MicrophoneDeviceId);
         }
 
         Debug.WriteLine($"[WasapiRecorder] Loopback format: {_loopbackCapture.WaveFormat.SampleRate}Hz, {_loopbackCapture.WaveFormat.Channels}ch, {_loopbackCapture.WaveFormat.BitsPerSample}bit");
@@ -155,7 +158,8 @@ public class WasapiRecorder : IAudioRecorder
 
     public bool SwitchMicrophone(string? deviceId)
     {
-        if (_settings != null && deviceId != null)
+        _activeMicrophoneDeviceId = deviceId;
+        if (_settings != null && deviceId != null && _settings.RememberMicrophoneDevice)
         {
             _settings.MicrophoneDeviceId = deviceId;
         }
@@ -205,7 +209,7 @@ public class WasapiRecorder : IAudioRecorder
 
     private WasapiCapture CreateMicCapture(string? targetDeviceId = null)
     {
-        targetDeviceId ??= _settings?.MicrophoneDeviceId;
+        targetDeviceId ??= _activeMicrophoneDeviceId ?? _settings?.MicrophoneDeviceId;
 
         try
         {
@@ -221,6 +225,7 @@ public class WasapiRecorder : IAudioRecorder
                         Debug.WriteLine($"[WasapiRecorder] Using configured microphone: {device.FriendlyName} ({device.ID})");
                         return new WasapiCapture(device);
                     }
+                    device?.Dispose();
                 }
                 catch (Exception ex)
                 {
@@ -228,15 +233,38 @@ public class WasapiRecorder : IAudioRecorder
                 }
             }
 
-            foreach (var role in new[] { Role.Communications, Role.Console })
+            var serviceDefaultId = _audioDeviceService?.GetDefaultMicrophoneId();
+            if (!string.IsNullOrWhiteSpace(serviceDefaultId))
+            {
+                try
+                {
+                    var defaultDevice = enumerator.GetDevice(serviceDefaultId);
+                    if (defaultDevice != null && defaultDevice.State == DeviceState.Active)
+                    {
+                        Debug.WriteLine($"[WasapiRecorder] Using audio service default microphone: {defaultDevice.FriendlyName} ({defaultDevice.ID})");
+                        return new WasapiCapture(defaultDevice);
+                    }
+                    defaultDevice?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[WasapiRecorder] Failed to open service default mic {serviceDefaultId}: {ex.Message}");
+                }
+            }
+
+            foreach (var role in new[] { Role.Console, Role.Multimedia, Role.Communications })
             {
                 try
                 {
                     var defaultMic = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, role);
                     if (defaultMic != null)
                     {
-                        Debug.WriteLine($"[WasapiRecorder] Using default {role} microphone: {defaultMic.FriendlyName}");
-                        return new WasapiCapture(defaultMic);
+                        if (defaultMic.State == DeviceState.Active)
+                        {
+                            Debug.WriteLine($"[WasapiRecorder] Using default {role} microphone: {defaultMic.FriendlyName}");
+                            return new WasapiCapture(defaultMic);
+                        }
+                        defaultMic.Dispose();
                     }
                 }
                 catch (Exception ex)

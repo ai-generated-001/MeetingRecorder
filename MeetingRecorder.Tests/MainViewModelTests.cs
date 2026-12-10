@@ -71,6 +71,8 @@ public class MainViewModelTests
 
         // Assert
         vm.UploadToCloudText.Should().Be(Resources.UploadToCloud);
+        vm.NotebookLmUploadLabel.Should().Be("Gemini Notebook");
+        Resources.NotebookLmSection.Should().Be("Gemini Notebook");
     }
 
     [Fact]

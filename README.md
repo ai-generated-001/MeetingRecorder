@@ -14,7 +14,7 @@ MeetingRecorder is a modern Windows application built with .NET 10 and WPF desig
 - **Light / Dark / System Theme**: Follows your Windows theme or can be pinned to light or dark mode in Settings.
 - **Secure Credential Storage**: OAuth tokens are stored encrypted on disk using Windows DPAPI.
 - **Google Drive Sync**: Automatically uploads recordings to Google Drive after each meeting.
-- **NotebookLM Sync**: Optionally uploads recordings to Google Gemini Notebook (NotebookLM) via the official Gemini Notebook REST API, organized by month.
+- **Gemini Notebook Sync**: Optionally uploads recordings to Google Gemini Notebook via the official Gemini Notebook REST API, organized by month.
 - **Auto-Update**: Checks for new releases on GitHub at startup and prompts you to update.
 - **Process Whitelisting**: Pre-configured to recognize common meeting software including:
   - Zoom
@@ -111,9 +111,9 @@ Follow these steps to generate a valid OAuth client ID and client secret:
 6. **Obtain Client ID and Secret**:
    - A dialog will appear showing the Client ID and Client Secret. Copy these values to inject during build time, or input them directly into the application's Settings screen.
 
-## NotebookLM (Gemini Notebook) Synchronization Setup
+## Gemini Notebook Synchronization Setup
 
-MeetingRecorder can automatically upload your meeting recordings to a monthly Google Gemini Notebook (NotebookLM) using the official **Gemini Notebook REST API** (`notebook.googleapis.com/v1`) — no Python or third-party CLI required.
+MeetingRecorder can automatically upload your meeting recordings to a monthly Google Gemini Notebook using the official **Gemini Notebook REST API** (`notebook.googleapis.com/v1`) — no Python or third-party CLI required.
 
 ### Prerequisites
 - A **personal Google account** (Google Workspace accounts are not yet supported during Google's Public Preview).
@@ -121,8 +121,8 @@ MeetingRecorder can automatically upload your meeting recordings to a monthly Go
 
 ### Setup
 1. Open **Settings** and navigate to the **Google Drive** (Cloud Sync) tab.
-2. In the **Google Account** card, click **Sign In** to authenticate once with both Google Drive and NotebookLM permissions.
-3. In the **NotebookLM (Gemini Notebook)** card, enable **Enable NotebookLM Upload**.
+2. In the **Google Account** card, click **Sign In** to authenticate once with both Google Drive and Gemini Notebook permissions.
+3. In the **Gemini Notebook** card, enable **Enable Gemini Notebook Upload**.
 4. (Optional) Customize the **Notebook Name Pattern** (default: `Meetings {Year}{Month}`). Tokens `{Year}`, `{Month}`, and `{Day}` are case-insensitive and replaced with the current date at upload time.
 
 ### How it Works

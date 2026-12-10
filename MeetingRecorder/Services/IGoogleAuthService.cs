@@ -6,7 +6,7 @@ using Google.Apis.Auth.OAuth2;
 namespace MeetingRecorder.Services;
 
 /// <summary>
-/// Unified Google OAuth 2.0 authentication service shared by Google Drive and NotebookLM.
+/// Unified Google OAuth 2.0 authentication service shared by Google Drive and Gemini Notebook.
 /// </summary>
 public interface IGoogleAuthService
 {
@@ -38,7 +38,7 @@ public interface IGoogleAuthService
     Task<bool> IsSignedInAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns true if the stored Google OAuth token includes the Gemini Notebook (NotebookLM) scope.
+    /// Returns true if the stored Google OAuth token includes the Gemini Notebook scope.
     /// Used to detect pre-refactor Drive-only tokens that require re-signing in.
     /// </summary>
     Task<bool> HasNotebookScopeAsync(CancellationToken cancellationToken = default);

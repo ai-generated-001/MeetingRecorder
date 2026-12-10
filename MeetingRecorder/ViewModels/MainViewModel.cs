@@ -176,6 +176,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private bool _isPopulatingMicrophones;
     private string _selectedMicrophoneDeviceId = "";
+    private AudioDeviceItem? _selectedMicrophone;
+
+    public AudioDeviceItem? SelectedMicrophone
+    {
+        get => _selectedMicrophone;
+        set
+        {
+            if (_isPopulatingMicrophones || value == null) return;
+            ApplyMicrophoneChange(value.Id);
+        }
+    }
 
     public string SelectedMicrophoneDeviceId
     {
@@ -190,15 +201,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ApplyMicrophoneChange(string? deviceId)
     {
         var newVal = deviceId ?? "";
-        if (_selectedMicrophoneDeviceId != newVal || (_settings.RememberMicrophoneDevice && _settings.MicrophoneDeviceId != newVal))
+        var matchingItem = AvailableMicrophones.FirstOrDefault(m => m.Id == newVal)
+            ?? AvailableMicrophones.FirstOrDefault();
+
+        if (_selectedMicrophoneDeviceId != newVal ||
+            !Equals(_selectedMicrophone, matchingItem) ||
+            (_settings.RememberMicrophoneDevice && _settings.MicrophoneDeviceId != newVal))
         {
             _selectedMicrophoneDeviceId = newVal;
+            _selectedMicrophone = matchingItem;
             if (_settings.RememberMicrophoneDevice)
             {
                 _settings.MicrophoneDeviceId = newVal;
             }
+            OnPropertyChanged(nameof(SelectedMicrophone));
             OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
-        OnPropertyChanged(nameof(IsNotebookLmEnabled));
             App.SaveSettings(_settings);
             _recorder.SwitchMicrophone(newVal);
 
@@ -226,8 +243,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         ExecuteOnUIThread(() =>
         {
+            _selectedMicrophone = AvailableMicrophones.FirstOrDefault(m => m.Id == newVal)
+                ?? AvailableMicrophones.FirstOrDefault();
+            OnPropertyChanged(nameof(SelectedMicrophone));
             OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
-        OnPropertyChanged(nameof(IsNotebookLmEnabled));
         });
     }
 
@@ -310,6 +329,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             UpdateLanguage();
         }
+        OnPropertyChanged(nameof(SelectedMicrophone));
         OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
         OnPropertyChanged(nameof(IsNotebookLmEnabled));
     }
@@ -366,6 +386,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(AppDescription));
         OnPropertyChanged(nameof(StatusLabel));
         OnPropertyChanged(nameof(OutputFormatLabel));
+        OnPropertyChanged(nameof(MicrophoneDeviceLabel));
+        OnPropertyChanged(nameof(RememberMicrophoneDeviceLabel));
         OnPropertyChanged(nameof(StartMonitoringText));
         OnPropertyChanged(nameof(StopMonitoringText));
         OnPropertyChanged(nameof(ToggleMonitoringText));
@@ -384,6 +406,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             NotebookLmUploadStatusText = Resources.UploadStatusIdle;
         }
+        RefreshMicrophones();
         UpdateStatusText();
     }
 
@@ -467,7 +490,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _appLogger.Log(LogLevel.Success, $"Google Drive: uploaded {Path.GetFileName(filePath)}");
     }
 
-    // ── NotebookLM upload log handlers ────────────────────────────────────────
+    // ── Gemini Notebook upload log handlers ──────────────────────────────────
 
     private void OnNotebookLmUploadEnqueued(object? sender, string filePath)
     {
@@ -476,7 +499,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             NotebookLmUploadStatusCategory = StatusMessageCategory.Uploading;
             NotebookLmUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
         });
-        _appLogger.Log(LogLevel.Info, $"NotebookLM: queued {Path.GetFileName(filePath)}");
+        _appLogger.Log(LogLevel.Info, $"Gemini Notebook: queued {Path.GetFileName(filePath)}");
     }
 
     private void OnNotebookLmUploadFailed(object? sender, string errorMessage)
@@ -486,7 +509,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             NotebookLmUploadStatusCategory = StatusMessageCategory.UploadError;
             NotebookLmUploadStatusText = string.Format(Resources.UploadFailed, errorMessage);
         });
-        _appLogger.Log(LogLevel.Error, $"NotebookLM upload failed: {errorMessage}");
+        _appLogger.Log(LogLevel.Error, $"Gemini Notebook upload failed: {errorMessage}");
     }
 
     private void OnNotebookLmUploadCompleted(object? sender, string filePath)
@@ -496,7 +519,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             NotebookLmUploadStatusCategory = StatusMessageCategory.UploadSuccess;
             NotebookLmUploadStatusText = string.Format(Resources.UploadSucceeded, Path.GetFileName(filePath));
         });
-        _appLogger.Log(LogLevel.Success, $"NotebookLM: uploaded {Path.GetFileName(filePath)}");
+        _appLogger.Log(LogLevel.Success, $"Gemini Notebook: uploaded {Path.GetFileName(filePath)}");
     }
 
     private void OnStateChanged(object? sender, SessionStateChangedEventArgs e)
@@ -577,8 +600,57 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly object _deviceRefreshLock = new();
     internal int DeviceRefreshDebounceMs { get; set; } = 150;
 
+    internal static void SyncMicrophoneList(
+        ObservableCollection<AudioDeviceItem> target,
+        IReadOnlyList<AudioDeviceItem> source)
+    {
+        for (int i = target.Count - 1; i >= 0; i--)
+        {
+            if (!source.Any(s => s.Id == target[i].Id))
+            {
+                target.RemoveAt(i);
+            }
+        }
+
+        for (int i = 0; i < source.Count; i++)
+        {
+            var desired = source[i];
+            int existingIndex = -1;
+            for (int j = i; j < target.Count; j++)
+            {
+                if (target[j].Id == desired.Id)
+                {
+                    existingIndex = j;
+                    break;
+                }
+            }
+
+            if (existingIndex < 0)
+            {
+                target.Insert(i, desired);
+            }
+            else
+            {
+                if (existingIndex != i)
+                {
+                    target.Move(existingIndex, i);
+                }
+                if (target[i] != desired)
+                {
+                    target[i] = desired;
+                }
+            }
+        }
+
+        while (target.Count > source.Count)
+        {
+            target.RemoveAt(target.Count - 1);
+        }
+    }
+
     private void PopulateMicrophonesDirect()
     {
+        bool fellBackToDefault = false;
         _isPopulatingMicrophones = true;
         try
         {
@@ -587,18 +659,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 new AudioDeviceItem(Resources.MicrophoneDefault, "")
             };
 
-            AvailableMicrophones.Clear();
-            foreach (var d in devices)
-            {
-                AvailableMicrophones.Add(d);
-            }
+            SyncMicrophoneList(AvailableMicrophones, devices);
 
-            var currentTargetId = !string.IsNullOrEmpty(_selectedMicrophoneDeviceId)
-                ? _selectedMicrophoneDeviceId
-                : (_settings.MicrophoneDeviceId ?? "");
+            var currentTargetId = _selectedMicrophoneDeviceId ?? "";
 
             if (!AvailableMicrophones.Any(m => m.Id == currentTargetId))
             {
+                fellBackToDefault = !string.IsNullOrEmpty(currentTargetId);
                 _selectedMicrophoneDeviceId = "";
             }
             else
@@ -606,9 +673,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _selectedMicrophoneDeviceId = currentTargetId;
             }
 
+            _selectedMicrophone = AvailableMicrophones.FirstOrDefault(m => m.Id == _selectedMicrophoneDeviceId)
+                ?? AvailableMicrophones.FirstOrDefault();
+
+            OnPropertyChanged(nameof(SelectedMicrophone));
             OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
-        OnPropertyChanged(nameof(IsNotebookLmEnabled));
-            if (string.IsNullOrEmpty(_selectedMicrophoneDeviceId) && _recorder.IsRecording)
+
+            if (!fellBackToDefault && string.IsNullOrEmpty(_selectedMicrophoneDeviceId) && _recorder.IsRecording)
             {
                 _recorder.SwitchMicrophone("");
             }
@@ -618,9 +689,26 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _isPopulatingMicrophones = false;
         }
 
-        if (!AvailableMicrophones.Any(m => m.Id == _selectedMicrophoneDeviceId))
+        if (fellBackToDefault)
         {
-            ApplyMicrophoneChange("");
+            if (_settings.RememberMicrophoneDevice)
+            {
+                _settings.MicrophoneDeviceId = "";
+            }
+            App.SaveSettings(_settings);
+            _recorder.SwitchMicrophone("");
+
+            try
+            {
+                var settingsWindow = System.Windows.Application.Current?.Windows
+                    .OfType<SettingsWindow>()
+                    .FirstOrDefault();
+                if (settingsWindow?.DataContext is SettingsViewModel settingsVm)
+                {
+                    settingsVm.SyncSelectedMicrophone("");
+                }
+            }
+            catch { }
         }
     }
 
