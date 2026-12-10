@@ -22,7 +22,7 @@ public class SettingsViewModelTests : IDisposable
     private readonly Mock<ITranscriptionService> _transcriptionServiceMock;
     private readonly Mock<IInsightService> _insightServiceMock;
     private readonly Mock<IDashScopePhraseService> _phraseServiceMock;
-    private readonly Mock<IPythonEnvSetupService> _pythonEnvSetupMock;
+    private readonly Mock<IGoogleAuthService> _googleAuthMock;
     private readonly string _tempSettingsPath;
     private readonly string _tempTokenPath;
 
@@ -64,7 +64,9 @@ public class SettingsViewModelTests : IDisposable
         _transcriptionServiceMock = new Mock<ITranscriptionService>();
         _insightServiceMock = new Mock<IInsightService>();
         _phraseServiceMock = new Mock<IDashScopePhraseService>();
-        _pythonEnvSetupMock = new Mock<IPythonEnvSetupService>();
+        _googleAuthMock = new Mock<IGoogleAuthService>();
+        _googleAuthMock.Setup(x => x.GetAccountStatusStringAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Resources.GoogleDriveNotSignedIn);
     }
 
     private SettingsViewModel CreateViewModel()
@@ -77,7 +79,7 @@ public class SettingsViewModelTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             _phraseServiceMock.Object,
-            _pythonEnvSetupMock.Object);
+            googleAuthService: _googleAuthMock.Object);
     }
 
     public void Dispose()
@@ -208,41 +210,38 @@ public class SettingsViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Constructor_WhenPythonEnvIsSettingUp_InitializesWithActiveState()
+    public async Task LoadStatus_WhenSignedInWithNotebookScope_EnablesNotebookLmToggle()
     {
-        _pythonEnvSetupMock.SetupGet(x => x.IsSettingUp).Returns(true);
-        _pythonEnvSetupMock.SetupGet(x => x.ProgressText).Returns("Installing pip packages...");
+        _googleAuthMock.Setup(x => x.GetAccountStatusStringAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Signed in as user@gmail.com");
+        _googleAuthMock.Setup(x => x.IsSignedInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _googleAuthMock.Setup(x => x.HasNotebookScopeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var vm = CreateViewModel();
+        await Task.Delay(50);
 
-        vm.IsSettingUpPythonEnv.Should().BeTrue();
-        vm.PythonEnvProgressText.Should().Be("Installing pip packages...");
+        vm.IsGoogleSignedIn.Should().BeTrue();
+        vm.HasNotebookScope.Should().BeTrue();
+        vm.NeedsNotebookReauth.Should().BeFalse();
+        vm.CanEnableNotebookLm.Should().BeTrue();
     }
 
     [Fact]
-    public void SetupPythonEnvCommand_CallsStartSetupOnService()
+    public async Task LoadStatus_WhenSignedInWithoutNotebookScope_PromptsReauthAndDisablesNotebookLm()
     {
-        _pythonEnvSetupMock.Setup(x => x.StartSetup()).Returns(true);
+        _settings.NotebookLmEnabled = true;
+        _googleAuthMock.Setup(x => x.GetAccountStatusStringAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync("Signed in as user@gmail.com");
+        _googleAuthMock.Setup(x => x.IsSignedInAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _googleAuthMock.Setup(x => x.HasNotebookScopeAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         var vm = CreateViewModel();
-        vm.SetupPythonEnvCommand.Execute(null);
+        await Task.Delay(50);
 
-        _pythonEnvSetupMock.Verify(x => x.StartSetup(), Times.Once);
-        vm.IsSettingUpPythonEnv.Should().BeTrue();
-    }
-
-    [Fact]
-    public void Cleanup_UnsubscribesFromPythonEnvSetupEvents()
-    {
-        var vm = CreateViewModel();
-
-        var act = () =>
-        {
-            vm.Cleanup();
-            _pythonEnvSetupMock.Raise(x => x.SetupProgressChanged += null, new PythonEnvSetupProgressEventArgs("Progress"));
-            _pythonEnvSetupMock.Raise(x => x.SetupCompleted += null, new PythonEnvSetupCompletedEventArgs(true));
-        };
-
-        act.Should().NotThrow();
+        vm.IsGoogleSignedIn.Should().BeTrue();
+        vm.HasNotebookScope.Should().BeFalse();
+        vm.NeedsNotebookReauth.Should().BeTrue();
+        vm.CanEnableNotebookLm.Should().BeFalse();
+        vm.NotebookLmEnabled.Should().BeFalse();
     }
 }

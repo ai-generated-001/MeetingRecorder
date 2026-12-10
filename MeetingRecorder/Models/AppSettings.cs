@@ -119,24 +119,25 @@ public class AppSettings
     public int InsightContextSeconds { get; set; } = 30;
     public string QwenModel { get; set; } = "qwen-turbo";
 
-    // NotebookLM Settings
+    // NotebookLM (Gemini Notebook) Settings
     /// <summary>
-    /// When true, recordings are uploaded to Google Gemini Notebook (NotebookLM).
-    /// Requires Google OAuth credentials and authentication to be configured.
+    /// When true, recordings are uploaded to Google Gemini Notebook (NotebookLM)
+    /// using the official Gemini Notebook REST API.
+    /// Requires Google OAuth sign-in with the notebook scope.
     /// </summary>
     public bool NotebookLmEnabled { get; set; } = false;
 
     /// <summary>
-    /// Pattern used to name the target notebook. Supports {Year} and {Month} tokens.
+    /// Pattern used to name the target notebook. Supports {Year}, {Month}, and {Day} tokens.
     /// Example: "Meetings {Year}-{Month}" -> "Meetings 2026-09"
     /// </summary>
     public string NotebookLmNotebookPattern { get; set; } = "Meetings {Year}-{Month}";
 
     /// <summary>
-    /// Optional override path to the `notebooklm` CLI executable.
-    /// Leave empty to use the one found on PATH.
+    /// Cached mapping of resolved notebook display names to Gemini Notebook API resource names
+    /// (e.g., "Meetings 2026-09" -> "notebooks/abc123"). Auto-invalidated on 404 or account sign-out.
     /// </summary>
-    public string NotebookLmCliPath { get; set; } = "";
+    public Dictionary<string, string> NotebookLmNotebookCache { get; set; } = new();
 }
 
 

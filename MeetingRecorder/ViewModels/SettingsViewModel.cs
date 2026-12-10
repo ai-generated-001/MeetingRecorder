@@ -21,11 +21,10 @@ public partial class SettingsViewModel : ObservableObject
 {
     private readonly AppSettings _settings;
     private readonly ICloudSyncService _cloudSyncService;
-    private readonly IGoogleDriveAccountService? _googleDriveAccountService;
+    private readonly IGoogleAuthService? _googleAuthService;
     private readonly IServiceProvider _serviceProvider;
     private readonly IUpdateService _updateService;
     private readonly ITranscriptionService _transcriptionService;
-    private readonly IPythonEnvSetupService _pythonEnvSetupService;
 
     [ObservableProperty]
     private bool _autoCheckUpdates;
@@ -126,40 +125,16 @@ public partial class SettingsViewModel : ObservableObject
     private string _notebookLmNotebookPattern = "Meetings {Year}-{Month}";
 
     [ObservableProperty]
-    private string _notebookLmCliPath = "";
+    private bool _isGoogleSignedIn;
+
+    [ObservableProperty]
+    private bool _hasNotebookScope;
+
+    [ObservableProperty]
+    private bool _needsNotebookReauth;
 
     [ObservableProperty]
     private bool _canEnableNotebookLm;
-
-    [ObservableProperty]
-    private string _notebookLmAuthStatus = "Not Signed In";
-
-    [ObservableProperty]
-    private System.Windows.Media.Brush _notebookLmAuthStatusForeground = System.Windows.Media.Brushes.Gray;
-
-    [ObservableProperty]
-    private bool _isNotebookLmAuthenticated;
-
-    [ObservableProperty]
-    private bool _isNotebookLmLoggingIn;
-
-    [ObservableProperty]
-    private string _notebookLmCliStatus = "";
-
-    [ObservableProperty]
-    private System.Windows.Media.Brush _notebookLmCliStatusForeground = System.Windows.Media.Brushes.Gray;
-
-    [ObservableProperty]
-    private bool _isPythonEnvReady;
-
-    [ObservableProperty]
-    private bool _isSettingUpPythonEnv;
-
-    [ObservableProperty]
-    private string _pythonEnvProgressText = "";
-
-    [ObservableProperty]
-    private bool _hasHostPython;
 
     [ObservableProperty]
     private bool _isUiEnabled = true;
@@ -226,9 +201,8 @@ public partial class SettingsViewModel : ObservableObject
         ITranscriptionService transcriptionService,
         IInsightService insightService,
         IDashScopePhraseService phraseService,
-        IPythonEnvSetupService pythonEnvSetupService,
         IAudioDeviceService? audioDeviceService = null,
-        IGoogleDriveAccountService? googleDriveAccountService = null,
+        IGoogleAuthService? googleAuthService = null,
         IAudioRecorder? audioRecorder = null)
     {
         _settings = settings;
@@ -238,9 +212,8 @@ public partial class SettingsViewModel : ObservableObject
         _transcriptionService = transcriptionService;
         _insightService = insightService;
         _phraseService = phraseService;
-        _pythonEnvSetupService = pythonEnvSetupService;
         _audioDeviceService = audioDeviceService ?? serviceProvider.GetService(typeof(IAudioDeviceService)) as IAudioDeviceService;
-        _googleDriveAccountService = googleDriveAccountService ?? serviceProvider.GetService(typeof(IGoogleDriveAccountService)) as IGoogleDriveAccountService;
+        _googleAuthService = googleAuthService ?? serviceProvider.GetService(typeof(IGoogleAuthService)) as IGoogleAuthService;
         _audioRecorder = audioRecorder ?? serviceProvider.GetService(typeof(IAudioRecorder)) as IAudioRecorder;
 
         if (_audioDeviceService != null)
@@ -278,7 +251,6 @@ public partial class SettingsViewModel : ObservableObject
         NotebookLmNotebookPattern = string.IsNullOrWhiteSpace(_settings.NotebookLmNotebookPattern)
             ? "Meetings {Year}-{Month}"
             : _settings.NotebookLmNotebookPattern;
-        NotebookLmCliPath = _settings.NotebookLmCliPath ?? "";
 
         InsightsEnabled = _settings.InsightsEnabled;
         MentionNamesText = string.Join(", ", _settings.MentionNames ?? new List<string>());
@@ -297,11 +269,6 @@ public partial class SettingsViewModel : ObservableObject
         OrganizeStatusText = _cloudSyncService.OrganizeStatusText;
         OrganizeProgressValue = _cloudSyncService.OrganizeProgressValue;
         _cloudSyncService.OrganizeProgressChanged += OnOrganizeProgressChanged;
-
-        IsSettingUpPythonEnv = _pythonEnvSetupService.IsSettingUp;
-        PythonEnvProgressText = _pythonEnvSetupService.ProgressText;
-        _pythonEnvSetupService.SetupProgressChanged += OnPythonEnvSetupProgressChanged;
-        _pythonEnvSetupService.SetupCompleted += OnPythonEnvSetupCompleted;
     }
 
     private bool _isLoadingMicrophones;
@@ -581,251 +548,50 @@ public partial class SettingsViewModel : ObservableObject
 
     private async Task LoadStatusAsync()
     {
-        try
-        {
-            if (_googleDriveAccountService != null)
-            {
-                var status = await _googleDriveAccountService.GetAccountStatusStringAsync(CancellationToken.None);
-                GoogleDriveStatus = status;
-                GoogleDriveStatusForeground = status == Resources.GoogleDriveNotSignedIn
-                    ? System.Windows.Media.Brushes.Gray
-                    : System.Windows.Media.Brushes.Green;
-            }
-            else
-            {
-                GoogleDriveStatus = Resources.GoogleDriveNotSignedIn;
-                GoogleDriveStatusForeground = System.Windows.Media.Brushes.Gray;
-            }
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Error fetching login status: {ex.Message}");
-            GoogleDriveStatus = Resources.GoogleDriveNotSignedIn;
-            GoogleDriveStatusForeground = System.Windows.Media.Brushes.Gray;
-        }
-
-        UpdateNotebookLmState();
+        await RefreshLoginStatusAsync();
     }
 
     private void UpdateNotebookLmState()
     {
-        var cliPath = NotebookLmSyncService.FindNotebookLmExecutable(NotebookLmCliPath);
-        bool hasCli = !string.IsNullOrWhiteSpace(cliPath);
-        IsPythonEnvReady = _pythonEnvSetupService.IsVenvReady();
-
-        IsNotebookLmAuthenticated = NotebookLmSyncService.IsNotebookLmAuthenticated();
-        NotebookLmAuthStatus = IsNotebookLmAuthenticated ? "Signed In" : "Not Signed In";
-        NotebookLmAuthStatusForeground = IsNotebookLmAuthenticated
-            ? System.Windows.Media.Brushes.Green
-            : System.Windows.Media.Brushes.Gray;
-
-        CanEnableNotebookLm = hasCli && IsNotebookLmAuthenticated;
+        NeedsNotebookReauth = IsGoogleSignedIn && !HasNotebookScope;
+        CanEnableNotebookLm = IsGoogleSignedIn && HasNotebookScope;
 
         if (!CanEnableNotebookLm && NotebookLmEnabled)
         {
             NotebookLmEnabled = false;
         }
+    }
 
-        if (!hasCli)
+    [RelayCommand]
+    private async Task ClearTokenAsync()
+    {
+        if (_googleAuthService != null)
         {
-            NotebookLmCliStatus = "CLI not found";
-            NotebookLmCliStatusForeground = System.Windows.Media.Brushes.Orange;
+            await _googleAuthService.LogoutAsync(CancellationToken.None);
         }
         else
         {
-            bool isVenv = !string.IsNullOrWhiteSpace(App.PythonEnvFolderPath) &&
-                          cliPath!.StartsWith(App.PythonEnvFolderPath, StringComparison.OrdinalIgnoreCase);
-            NotebookLmCliStatus = isVenv
-                ? "Ready (managed venv)"
-                : $"CLI detected: {Path.GetFileName(cliPath)}";
-            NotebookLmCliStatusForeground = System.Windows.Media.Brushes.Green;
-        }
-
-        // Asynchronously check for host python
-        _ = CheckHostPythonAsync();
-    }
-
-    [RelayCommand]
-    private async Task LoginNotebookLmAsync()
-    {
-        if (IsNotebookLmLoggingIn) return;
-
-        IsNotebookLmLoggingIn = true;
-        NotebookLmAuthStatus = "Signing in...";
-        NotebookLmAuthStatusForeground = System.Windows.Media.Brushes.Orange;
-
-        try
-        {
-            bool ok = await NotebookLmSyncService.RunLoginAsync(NotebookLmCliPath);
-            if (ok)
+            var tokenDir = App.TokenFolderPath;
+            if (Directory.Exists(tokenDir))
             {
-                System.Windows.MessageBox.Show(
-                    System.Windows.Application.Current.MainWindow,
-                    "Successfully signed in to NotebookLM!",
-                    "NotebookLM Sign In",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
-            }
-            else
-            {
-                System.Windows.MessageBox.Show(
-                    System.Windows.Application.Current.MainWindow,
-                    "NotebookLM sign-in was not completed or failed.",
-                    "NotebookLM Sign In",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Windows.MessageBox.Show(
-                System.Windows.Application.Current.MainWindow,
-                $"NotebookLM sign-in error: {ex.Message}",
-                "NotebookLM Sign In",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
-        }
-        finally
-        {
-            IsNotebookLmLoggingIn = false;
-            UpdateNotebookLmState();
-        }
-    }
-
-    [RelayCommand]
-    private async Task LogoutNotebookLmAsync()
-    {
-        try
-        {
-            await NotebookLmSyncService.RunLogoutAsync(NotebookLmCliPath);
-            _settings.NotebookLmEnabled = false;
-            NotebookLmEnabled = false;
-            App.SaveSettings(_settings);
-
-            UpdateNotebookLmState();
-
-            System.Windows.MessageBox.Show(
-                System.Windows.Application.Current.MainWindow,
-                "Signed out from NotebookLM and cleared session credentials.",
-                "NotebookLM",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-        }
-        catch (Exception ex)
-        {
-            System.Windows.MessageBox.Show(
-                System.Windows.Application.Current.MainWindow,
-                $"NotebookLM logout error: {ex.Message}",
-                "NotebookLM",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    private async Task CheckHostPythonAsync()
-    {
-        var host = await _pythonEnvSetupService.FindHostPythonExecutableAsync();
-        HasHostPython = !string.IsNullOrWhiteSpace(host);
-    }
-
-    [RelayCommand]
-    private void SetupPythonEnv()
-    {
-        if (IsSettingUpPythonEnv) return;
-
-        IsSettingUpPythonEnv = true;
-        PythonEnvProgressText = "Starting setup...";
-
-        bool started = _pythonEnvSetupService.StartSetup();
-        if (!started)
-        {
-            IsSettingUpPythonEnv = _pythonEnvSetupService.IsSettingUp;
-            PythonEnvProgressText = _pythonEnvSetupService.ProgressText;
-        }
-    }
-
-    private bool _isCleanedUp;
-
-    private void OnPythonEnvSetupProgressChanged(object? sender, PythonEnvSetupProgressEventArgs e)
-    {
-        ExecuteOnUIThread(() =>
-        {
-            PythonEnvProgressText = e.ProgressText;
-        });
-    }
-
-    private void OnPythonEnvSetupCompleted(object? sender, PythonEnvSetupCompletedEventArgs e)
-    {
-        ExecuteOnUIThread(() =>
-        {
-            IsSettingUpPythonEnv = false;
-            UpdateNotebookLmState();
-
-            if (!_isCleanedUp)
-            {
-                if (e.Success)
+                foreach (var file in Directory.GetFiles(tokenDir, "dpapi_*.dat"))
                 {
-                    System.Windows.MessageBox.Show(
-                        System.Windows.Application.Current.MainWindow,
-                        "Python environment and notebooklm-py setup successfully!",
-                        "NotebookLM Environment Setup",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                }
-                else
-                {
-                    System.Windows.MessageBox.Show(
-                        System.Windows.Application.Current.MainWindow,
-                        $"Failed to set up Python environment:\n{e.ErrorMessage}",
-                        "Setup Error",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
+                    try { File.Delete(file); }
+                    catch { /* best-effort */ }
                 }
             }
-        });
-    }
-
-    [RelayCommand]
-    private void OpenPythonDownload()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "https://www.python.org/downloads/",
-                UseShellExecute = true
-            });
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Failed to open python website: {ex.Message}");
-        }
-    }
-
-    [RelayCommand]
-    private void ClearToken()
-    {
-        // Wipe every encrypted token file in the token.json folder.
-        var tokenDir = App.TokenFolderPath;
-        if (Directory.Exists(tokenDir))
-        {
-            foreach (var file in Directory.GetFiles(tokenDir, "dpapi_*.dat"))
-            {
-                try { File.Delete(file); }
-                catch { /* best-effort */ }
-            }
         }
 
-        // Clear the persisted folder ID since the user may sign in with
-        // a different account whose Drive has different folder IDs.
+        // Clear persisted Drive folder ID and NotebookLM cache since the user
+        // may sign in with a different Google account.
         _settings.GoogleDriveFolderId = "";
+        _settings.NotebookLmNotebookCache.Clear();
         _settings.NotebookLmEnabled = false;
         NotebookLmEnabled = false;
         App.SaveSettings(_settings);
 
-        // Also reset the in-memory DriveService so the next upload re-authenticates.
-        _googleDriveAccountService?.ResetCredentials();
-
+        IsGoogleSignedIn = false;
+        HasNotebookScope = false;
         GoogleDriveStatus = Resources.GoogleDriveNotSignedIn;
         GoogleDriveStatusForeground = System.Windows.Media.Brushes.Gray;
         UpdateNotebookLmState();
@@ -851,11 +617,14 @@ public partial class SettingsViewModel : ObservableObject
 
         try
         {
-            if (_googleDriveAccountService != null)
+            if (_googleAuthService != null)
             {
-                var status = await _googleDriveAccountService.LoginAsync(clientId, clientSecret, CancellationToken.None);
+                var status = await _googleAuthService.LoginAsync(clientId, clientSecret, CancellationToken.None);
                 GoogleDriveStatus = status;
                 GoogleDriveStatusForeground = System.Windows.Media.Brushes.Green;
+                IsGoogleSignedIn = true;
+                HasNotebookScope = await _googleAuthService.HasNotebookScopeAsync(CancellationToken.None);
+                UpdateNotebookLmState();
 
                 System.Windows.MessageBox.Show(
                     System.Windows.Application.Current.MainWindow,
@@ -871,7 +640,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Error during Google Drive login: {ex.Message}");
+            Debug.WriteLine($"Error during Google login: {ex.Message}");
             System.Windows.MessageBox.Show(
                 System.Windows.Application.Current.MainWindow,
                 string.Format(Resources.GoogleDriveLoginFailed, ex.Message),
@@ -891,24 +660,31 @@ public partial class SettingsViewModel : ObservableObject
     {
         try
         {
-            if (_googleDriveAccountService != null)
+            if (_googleAuthService != null)
             {
-                var status = await _googleDriveAccountService.GetAccountStatusStringAsync(CancellationToken.None);
+                var status = await _googleAuthService.GetAccountStatusStringAsync(CancellationToken.None);
                 GoogleDriveStatus = status;
                 GoogleDriveStatusForeground = status == Resources.GoogleDriveNotSignedIn
                     ? System.Windows.Media.Brushes.Gray
                     : System.Windows.Media.Brushes.Green;
+                IsGoogleSignedIn = await _googleAuthService.IsSignedInAsync(CancellationToken.None);
+                HasNotebookScope = IsGoogleSignedIn && await _googleAuthService.HasNotebookScopeAsync(CancellationToken.None);
             }
             else
             {
                 GoogleDriveStatus = Resources.GoogleDriveNotSignedIn;
                 GoogleDriveStatusForeground = System.Windows.Media.Brushes.Gray;
+                IsGoogleSignedIn = false;
+                HasNotebookScope = false;
             }
         }
-        catch
+        catch (Exception ex)
         {
+            Debug.WriteLine($"Error fetching login status: {ex.Message}");
             GoogleDriveStatus = Resources.GoogleDriveNotSignedIn;
             GoogleDriveStatusForeground = System.Windows.Media.Brushes.Gray;
+            IsGoogleSignedIn = false;
+            HasNotebookScope = false;
         }
 
         UpdateNotebookLmState();
@@ -1015,12 +791,12 @@ public partial class SettingsViewModel : ObservableObject
         _settings.NotebookLmNotebookPattern = string.IsNullOrWhiteSpace(NotebookLmNotebookPattern)
             ? "Meetings {Year}-{Month}"
             : NotebookLmNotebookPattern.Trim();
-        _settings.NotebookLmCliPath = NotebookLmCliPath?.Trim() ?? "";
 
         if (credentialsChanged)
         {
             _settings.GoogleDriveFolderId = "";
-            _googleDriveAccountService?.ResetCredentials();
+            _settings.NotebookLmNotebookCache.Clear();
+            _googleAuthService?.ResetCredentials();
         }
 
         App.ApplyUiLanguage(_settings.UiLanguage);
@@ -1065,10 +841,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public void Cleanup()
     {
-        _isCleanedUp = true;
         _cloudSyncService.OrganizeProgressChanged -= OnOrganizeProgressChanged;
-        _pythonEnvSetupService.SetupProgressChanged -= OnPythonEnvSetupProgressChanged;
-        _pythonEnvSetupService.SetupCompleted -= OnPythonEnvSetupCompleted;
 
         if (_audioDeviceService != null)
         {

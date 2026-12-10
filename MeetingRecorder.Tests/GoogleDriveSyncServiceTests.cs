@@ -18,31 +18,24 @@ public class GoogleDriveSyncServiceTests
             GoogleClientId = "UserClientId",
             GoogleClientSecret = "UserClientSecret"
         };
-        using var service = new GoogleDriveSyncService(settings);
 
-        var method = typeof(GoogleDriveSyncService).GetMethod("ResolveClientSecrets", BindingFlags.NonPublic | BindingFlags.Instance);
-        method.Should().NotBeNull();
-
-        var result = method!.Invoke(service, null);
-        result.Should().NotBeNull();
-        var secrets = result as Google.Apis.Auth.OAuth2.ClientSecrets;
-        secrets.Should().NotBeNull();
-        secrets!.ClientId.Should().Be("UserClientId");
-        secrets.ClientSecret.Should().Be("UserClientSecret");
+        var (clientId, clientSecret) = GoogleAuthService.ResolveCredentials(settings);
+        clientId.Should().Be("UserClientId");
+        clientSecret.Should().Be("UserClientSecret");
     }
 
     [Fact]
     public void ResolveClientSecrets_WhenSettingsAreEmpty_FallsBackToAssemblyMetadataOrThrows()
     {
         var settings = new AppSettings();
-        using var service = new GoogleDriveSyncService(settings);
+        using var authService = new GoogleAuthService(settings);
 
-        var method = typeof(GoogleDriveSyncService).GetMethod("ResolveClientSecrets", BindingFlags.NonPublic | BindingFlags.Instance);
+        var method = typeof(GoogleAuthService).GetMethod("ResolveClientSecretsInternal", BindingFlags.NonPublic | BindingFlags.Instance);
         method.Should().NotBeNull();
 
         try
         {
-            var result = method!.Invoke(service, null);
+            var result = method!.Invoke(authService, new object?[] { null, null });
             if (result != null)
             {
                 var secrets = result as Google.Apis.Auth.OAuth2.ClientSecrets;

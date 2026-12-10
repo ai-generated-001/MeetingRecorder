@@ -45,7 +45,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly ITranscriptionService _transcriptionService;
     private readonly IInsightService _insightService;
     private readonly TranscriptionOverlayViewModel _overlayViewModel;
-    private readonly IPythonEnvSetupService? _pythonEnvSetupService;
     private readonly AppLogger _appLogger;
     private TranscriptionOverlayWindow? _overlayWindow;
 
@@ -249,7 +248,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IInsightService insightService,
         TranscriptionOverlayViewModel overlayViewModel,
         AppLogger? appLogger = null,
-        IPythonEnvSetupService? pythonEnvSetupService = null,
         IAudioDeviceService? audioDeviceService = null,
         NotebookLmSyncService? notebookLmSyncService = null)
     {
@@ -265,7 +263,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _insightService = insightService;
         _overlayViewModel = overlayViewModel;
         _appLogger = appLogger ?? new AppLogger();
-        _pythonEnvSetupService = pythonEnvSetupService ?? serviceProvider.GetService<IPythonEnvSetupService>();
         _audioDeviceService = audioDeviceService ?? serviceProvider.GetService<IAudioDeviceService>();
 
         _selectedMicrophoneDeviceId = _settings.MicrophoneDeviceId ?? "";
@@ -299,11 +296,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _recorder.MicrophoneWarning += OnMicrophoneWarning;
         _recorder.MicrophoneRestored += OnMicrophoneRestored;
         _transcriptionService.SegmentTranscribed += OnSegmentTranscribed;
-
-        if (_pythonEnvSetupService != null)
-        {
-            _pythonEnvSetupService.SetupCompleted += OnPythonEnvSetupCompleted;
-        }
 
         IsOrganizing = _cloudSyncService.IsOrganizing;
         OrganizeStatusText = _cloudSyncService.OrganizeStatusText;
@@ -912,42 +904,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         });
     }
 
-    private void OnPythonEnvSetupCompleted(object? sender, PythonEnvSetupCompletedEventArgs e)
-    {
-        ExecuteOnUIThread(() =>
-        {
-            bool isSettingsWindowOpen = false;
-            try
-            {
-                isSettingsWindowOpen = System.Windows.Application.Current?.Windows.OfType<SettingsWindow>().Any(w => w.IsVisible) == true;
-            }
-            catch { }
-
-            if (!isSettingsWindowOpen)
-            {
-                if (e.Success)
-                {
-                    App.ShowTrayNotification(
-                        "Meeting Recorder",
-                        "Python environment and notebooklm-py setup completed successfully.");
-                }
-                else
-                {
-                    App.ShowTrayNotification(
-                        "Meeting Recorder",
-                        $"Python environment setup failed: {e.ErrorMessage}");
-                }
-            }
-        });
-    }
-
     public void Dispose()
     {
-        if (_pythonEnvSetupService != null)
-        {
-            _pythonEnvSetupService.SetupCompleted -= OnPythonEnvSetupCompleted;
-        }
-
         _sessionCoordinator.RecordingRequested -= OnRecordingRequested;
         _sessionCoordinator.RecordingStopped -= OnRecordingStopped;
         _sessionCoordinator.StateChanged -= OnStateChanged;

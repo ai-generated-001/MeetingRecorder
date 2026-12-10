@@ -584,5 +584,77 @@ namespace MeetingRecorder {
                 return ResourceManager.GetString("Refresh", resourceCulture);
             }
         }
+
+        public static string GoogleAccountSection {
+            get {
+                return ResourceManager.GetString("GoogleAccountSection", resourceCulture);
+            }
+        }
+
+        public static string GoogleAccountDescription {
+            get {
+                return ResourceManager.GetString("GoogleAccountDescription", resourceCulture);
+            }
+        }
+
+        public static string GoogleSignOutButton {
+            get {
+                return ResourceManager.GetString("GoogleSignOutButton", resourceCulture);
+            }
+        }
+
+        public static string GoogleDriveDescription {
+            get {
+                return ResourceManager.GetString("GoogleDriveDescription", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmSection {
+            get {
+                return ResourceManager.GetString("NotebookLmSection", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmDescription {
+            get {
+                return ResourceManager.GetString("NotebookLmDescription", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmEnabledLabel {
+            get {
+                return ResourceManager.GetString("NotebookLmEnabledLabel", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmPatternLabel {
+            get {
+                return ResourceManager.GetString("NotebookLmPatternLabel", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmPatternHint {
+            get {
+                return ResourceManager.GetString("NotebookLmPatternHint", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmPreviewNote {
+            get {
+                return ResourceManager.GetString("NotebookLmPreviewNote", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmSignInRequired {
+            get {
+                return ResourceManager.GetString("NotebookLmSignInRequired", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmReauthRequired {
+            get {
+                return ResourceManager.GetString("NotebookLmReauthRequired", resourceCulture);
+            }
+        }
     }
 }

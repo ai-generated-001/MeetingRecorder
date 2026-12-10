@@ -445,44 +445,54 @@
                             </ScrollViewer>
                         </TabItem>
 
-                        <!-- Google Drive Settings Tab -->
+                        <!-- Cloud Sync (Google Account, Google Drive, NotebookLM) Settings Tab -->
                         <TabItem Header="{x:Static properties:Resources.TabGoogleDrive}">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                                 <StackPanel Margin="0,10,10,10">
-                                    <!-- Google Drive BYOK section Card -->
+                                    <!-- Card 1: Shared Google Account Card -->
                                     <Border BorderBrush="{DynamicResource DriveCardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0" Background="{DynamicResource DriveCardBackgroundBrush}">
                                         <StackPanel>
+                                            <TextBlock Text="{x:Static properties:Resources.GoogleAccountSection}" FontWeight="SemiBold" Margin="0,0,0,4" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="{x:Static properties:Resources.GoogleAccountDescription}" Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+
+                                            <!-- Login Status -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Static properties:Resources.GoogleDriveStatusLabel}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" FontWeight="Medium" VerticalAlignment="Center"/>
+                                                <Border CornerRadius="4" Padding="8,3" Background="{DynamicResource DriveStatusBadgeBackgroundBrush}" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="StatusValueTextBlock" Text="{Binding GoogleDriveStatus}" Foreground="{Binding GoogleDriveStatusForeground}" FontWeight="SemiBold" FontSize="11"/>
+                                                </Border>
+                                            </StackPanel>
+
+                                            <!-- Hidden BYOK OAuth fields (retained for optional override) -->
+                                            <TextBlock Text="{x:Static properties:Resources.GoogleClientIdLabel}" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium" Visibility="Collapsed"/>
+                                            <TextBox x:Name="ClientIdTextBox" Margin="0,0,0,12" Text="{Binding GoogleClientId, UpdateSourceTrigger=PropertyChanged}" ToolTip="OAuth 2.0 Client ID from Google Cloud Console" Visibility="Collapsed"/>
+                                            <TextBlock Text="{x:Static properties:Resources.GoogleClientSecretLabel}" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium" Visibility="Collapsed"/>
+                                            <PasswordBox x:Name="ClientSecretPasswordBox" Margin="0,0,0,12" ToolTip="OAuth 2.0 Client Secret from Google Cloud Console" Visibility="Collapsed"/>
+
+                                            <!-- Sign In / Sign Out buttons -->
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="LoginButton" Content="{x:Static properties:Resources.GoogleDriveSignInButton}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0" Padding="12,6" Command="{Binding LoginCommand}" CommandParameter="{Binding ElementName=ClientSecretPasswordBox}"/>
+                                                <Button x:Name="ClearTokenButton" Content="{x:Static properties:Resources.GoogleSignOutButton}" Style="{StaticResource DangerButtonStyle}" Padding="12,6" Command="{Binding ClearTokenCommand}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Card 2: Google Drive Section Card -->
+                                    <Border BorderBrush="{DynamicResource DriveCardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,16,0,0" Background="{DynamicResource DriveCardBackgroundBrush}">
+                                        <StackPanel>
                                             <TextBlock Text="{x:Static properties:Resources.GoogleDriveSection}" FontWeight="SemiBold" Margin="0,0,0,4" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="Sync recordings to your Google Drive automatically using your credentials." Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{x:Static properties:Resources.GoogleDriveDescription}" Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
 
                                             <!-- Enable toggle -->
                                             <CheckBox x:Name="GoogleDriveEnabledCheckBox" Content="{x:Static properties:Resources.GoogleDriveEnabledLabel}" Margin="0,0,0,12" IsChecked="{Binding GoogleDriveEnabled}" FontWeight="Medium"/>
 
                                             <!-- Detail fields — greyed out when sync is disabled -->
                                             <StackPanel IsEnabled="{Binding IsChecked, ElementName=GoogleDriveEnabledCheckBox}">
-                                                <!-- Separator line -->
                                                 <Border BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,1,0,0" Margin="0,4,0,12" SnapsToDevicePixels="True"/>
-
-                                                <!-- Login Status -->
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Static properties:Resources.GoogleDriveStatusLabel}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" FontWeight="Medium"/>
-                                                    <!-- Colored status badge -->
-                                                    <Border CornerRadius="4" Padding="8,3" Background="{DynamicResource DriveStatusBadgeBackgroundBrush}" VerticalAlignment="Center">
-                                                        <TextBlock x:Name="StatusValueTextBlock" Text="{Binding GoogleDriveStatus}" Foreground="{Binding GoogleDriveStatusForeground}" FontWeight="SemiBold" FontSize="11"/>
-                                                    </Border>
-                                                </StackPanel>
-
-                                                <!-- Client ID -->
-                                                <TextBlock Text="{x:Static properties:Resources.GoogleClientIdLabel}" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium" Visibility="Collapsed"/>
-                                                <TextBox x:Name="ClientIdTextBox" Margin="0,0,0,12" Text="{Binding GoogleClientId, UpdateSourceTrigger=PropertyChanged}" ToolTip="OAuth 2.0 Client ID from Google Cloud Console" Visibility="Collapsed"/>
-
-                                                <!-- Client Secret -->
-                                                <TextBlock Text="{x:Static properties:Resources.GoogleClientSecretLabel}" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium" Visibility="Collapsed"/>
-                                                <PasswordBox x:Name="ClientSecretPasswordBox" Margin="0,0,0,12" ToolTip="OAuth 2.0 Client Secret from Google Cloud Console" Visibility="Collapsed"/>
 
                                                 <!-- Drive folder path -->
                                                 <TextBlock Text="{x:Static properties:Resources.GoogleDriveFolderPathLabel}" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium"/>
-                                                <Grid Margin="0,0,0,16">
+                                                <Grid Margin="0,0,0,12">
                                                     <TextBox x:Name="DriveFolderPathTextBox" Text="{Binding GoogleDriveFolderPath, UpdateSourceTrigger=PropertyChanged}" ToolTip="Folder path in Google Drive. Use / to separate nested folders."/>
                                                     <TextBlock Text="{x:Static properties:Resources.GoogleDriveFolderPathPlaceholder}" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                                         <TextBlock.Style>
@@ -498,10 +508,8 @@
                                                     </TextBlock>
                                                 </Grid>
 
-                                                <!-- Action buttons -->
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
-                                                    <Button x:Name="LoginButton" Content="{x:Static properties:Resources.GoogleDriveSignInButton}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0" Padding="12,6" Command="{Binding LoginCommand}" CommandParameter="{Binding ElementName=ClientSecretPasswordBox}"/>
-                                                    <Button x:Name="ClearTokenButton" Content="{x:Static properties:Resources.ClearTokenButton}" Style="{StaticResource DangerButtonStyle}" Margin="0,0,8,0" Padding="12,6" Command="{Binding ClearTokenCommand}"/>
+                                                <!-- Organize button -->
+                                                <StackPanel Orientation="Horizontal">
                                                     <Button x:Name="OrganizeButton" Content="{x:Static properties:Resources.OrganizeFilesButton}" Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" Command="{Binding OrganizeFilesCommand}"/>
                                                 </StackPanel>
 
@@ -514,43 +522,48 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- NotebookLM Section Card -->
+                                    <!-- Card 3: NotebookLM (Gemini Notebook) Section Card -->
                                     <Border BorderBrush="{DynamicResource DriveCardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,16,0,0" Background="{DynamicResource DriveCardBackgroundBrush}">
                                         <StackPanel>
-                                            <TextBlock Text="NotebookLM (Gemini Notebook)" FontWeight="SemiBold" Margin="0,0,0,4" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="Automatically upload recordings to Google Gemini Notebook (NotebookLM) via notebooklm-py." Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{x:Static properties:Resources.NotebookLmSection}" FontWeight="SemiBold" Margin="0,0,0,4" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="{x:Static properties:Resources.NotebookLmDescription}" Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
 
-                                            <!-- Auth Warning notice when NotebookLM is not authenticated -->
+                                            <!-- Notice when not signed in to Google -->
                                             <Border CornerRadius="6" Padding="10,8" Margin="0,0,0,12" Background="#18FF9800" BorderBrush="#80FF9800" BorderThickness="1">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsNotebookLmAuthenticated}" Value="False">
+                                                            <DataTrigger Binding="{Binding IsGoogleSignedIn}" Value="False">
                                                                 <Setter Property="Visibility" Value="Visible"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Border.Style>
-                                                <TextBlock Text="⚠️ NotebookLM authentication required. Please click 'Sign In to NotebookLM' below to link your account." FontSize="12" Foreground="#FFF57C00" FontWeight="Medium" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{x:Static properties:Resources.NotebookLmSignInRequired}" FontSize="12" Foreground="#FFF57C00" FontWeight="Medium" TextWrapping="Wrap"/>
                                             </Border>
 
-                                            <!-- Login Status and Actions -->
-                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
-                                                <TextBlock Text="Auth Status:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" FontWeight="Medium" VerticalAlignment="Center"/>
-                                                <Border CornerRadius="4" Padding="8,3" Background="{DynamicResource DriveStatusBadgeBackgroundBrush}" VerticalAlignment="Center" Margin="0,0,12,0">
-                                                    <TextBlock Text="{Binding NotebookLmAuthStatus}" Foreground="{Binding NotebookLmAuthStatusForeground}" FontWeight="SemiBold" FontSize="11"/>
-                                                </Border>
-                                                <Button Content="Sign In to NotebookLM" Style="{StaticResource PrimaryButtonStyle}" Padding="10,4" Margin="0,0,8,0" Command="{Binding LoginNotebookLmCommand}"/>
-                                                <Button Content="Sign Out" Style="{StaticResource DangerButtonStyle}" Padding="10,4" Command="{Binding LogoutNotebookLmCommand}"/>
-                                            </StackPanel>
+                                            <!-- Notice when signed in with legacy Drive-only token -->
+                                            <Border CornerRadius="6" Padding="10,8" Margin="0,0,0,12" Background="#18FF9800" BorderBrush="#80FF9800" BorderThickness="1">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding NeedsNotebookReauth}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{x:Static properties:Resources.NotebookLmReauthRequired}" FontSize="12" Foreground="#FFF57C00" FontWeight="Medium" TextWrapping="Wrap"/>
+                                            </Border>
 
                                             <!-- Enable Toggle CheckBox (gated on CanEnableNotebookLm) -->
-                                            <CheckBox x:Name="NotebookLmEnabledCheckBox" 
-                                                      Content="Enable NotebookLM Upload" 
-                                                      Margin="0,0,0,12" 
-                                                      IsChecked="{Binding NotebookLmEnabled}" 
-                                                      IsEnabled="{Binding CanEnableNotebookLm}" 
+                                            <CheckBox x:Name="NotebookLmEnabledCheckBox"
+                                                      Content="{x:Static properties:Resources.NotebookLmEnabledLabel}"
+                                                      Margin="0,0,0,12"
+                                                      IsChecked="{Binding NotebookLmEnabled}"
+                                                      IsEnabled="{Binding CanEnableNotebookLm}"
                                                       FontWeight="Medium"/>
 
                                             <!-- Detail fields (active only when both enabled and auth available) -->
@@ -569,99 +582,24 @@
                                                     </Style>
                                                 </StackPanel.Style>
 
-                                                <!-- Separator line -->
                                                 <Border BorderBrush="{DynamicResource SeparatorBrush}" BorderThickness="0,1,0,0" Margin="0,4,0,12" SnapsToDevicePixels="True"/>
 
-                                                <!-- CLI Status -->
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12" VerticalAlignment="Center">
-                                                    <TextBlock Text="CLI Tool:" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" FontWeight="Medium"/>
-                                                    <Border CornerRadius="4" Padding="8,3" Background="{DynamicResource DriveStatusBadgeBackgroundBrush}" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding NotebookLmCliStatus}" Foreground="{Binding NotebookLmCliStatusForeground}" FontWeight="SemiBold" FontSize="11"/>
-                                                    </Border>
-                                                </StackPanel>
-
-                                                <!-- Managed Python Environment Section -->
-                                                <Border Background="{DynamicResource ControlBackgroundBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,16">
-                                                    <StackPanel>
-                                                        <TextBlock Text="Python Environment" FontWeight="SemiBold" Margin="0,0,0,4" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                        <TextBlock Text="MeetingRecorder can create a dedicated virtual environment with notebooklm-py automatically." 
-                                                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" TextWrapping="Wrap"/>
-
-                                                        <!-- Action Buttons -->
-                                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                                            <Button Padding="12,6"
-                                                                    Command="{Binding SetupPythonEnvCommand}">
-                                                                <Button.Style>
-                                                                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
-                                                                        <Setter Property="Content" Value="Setup Python Environment"/>
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding IsPythonEnvReady}" Value="True">
-                                                                                <Setter Property="Content" Value="Reinstall / Update Environment"/>
-                                                                            </DataTrigger>
-                                                                            <DataTrigger Binding="{Binding IsSettingUpPythonEnv}" Value="True">
-                                                                                <Setter Property="IsEnabled" Value="False"/>
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </Button.Style>
-                                                            </Button>
-
-                                                            <Button Margin="8,0,0,0"
-                                                                    Padding="10,6"
-                                                                    Content="Install Python..."
-                                                                    Command="{Binding OpenPythonDownloadCommand}">
-                                                                <Button.Style>
-                                                                    <Style TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
-                                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding HasHostPython}" Value="False">
-                                                                                <Setter Property="Visibility" Value="Visible"/>
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </Button.Style>
-                                                            </Button>
-                                                        </StackPanel>
-
-                                                        <!-- Progress Bar & Status -->
-                                                        <StackPanel Margin="0,6,0,0">
-                                                            <StackPanel.Style>
-                                                                <Style TargetType="StackPanel">
-                                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsSettingUpPythonEnv}" Value="True">
-                                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </StackPanel.Style>
-                                                            <ProgressBar IsIndeterminate="True" Height="4" Margin="0,0,0,4"/>
-                                                            <TextBlock Text="{Binding PythonEnvProgressText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-                                                        </StackPanel>
-                                                    </StackPanel>
-                                                </Border>
-
                                                 <!-- Notebook Name Pattern -->
-                                                <TextBlock Text="Notebook Name Pattern:" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium"/>
-                                                <TextBox x:Name="NotebookPatternTextBox" 
-                                                         Margin="0,0,0,4" 
-                                                         Text="{Binding NotebookLmNotebookPattern, UpdateSourceTrigger=PropertyChanged}" 
-                                                         ToolTip="Supports {Year}, {Month}, and {Day} tokens (e.g. 'Meetings {Year}-{Month}')"/>
-                                                <TextBlock Text="Tokens supported: {Year}, {Month}, {Day} (e.g. 'Meetings {Year}-{Month}' becomes 'Meetings 2026-09')" 
-                                                           FontSize="11" 
-                                                           Foreground="{DynamicResource TextSecondaryBrush}" 
-                                                           Margin="0,0,0,12"/>
+                                                <TextBlock Text="{x:Static properties:Resources.NotebookLmPatternLabel}" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium"/>
+                                                <TextBox x:Name="NotebookPatternTextBox"
+                                                         Margin="0,0,0,4"
+                                                         Text="{Binding NotebookLmNotebookPattern, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="{x:Static properties:Resources.NotebookLmPatternHint}"/>
+                                                <TextBlock Text="{x:Static properties:Resources.NotebookLmPatternHint}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           TextWrapping="Wrap"
+                                                           Margin="0,0,0,10"/>
 
-                                                <!-- Custom CLI Path (optional) -->
-                                                <TextBlock Text="Custom CLI Path (Optional):" Margin="0,0,0,4" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium"/>
-                                                <TextBox x:Name="NotebookCliPathTextBox" 
-                                                         Margin="0,0,0,4" 
-                                                         Text="{Binding NotebookLmCliPath, UpdateSourceTrigger=PropertyChanged}" 
-                                                         ToolTip="Path to notebooklm executable (leave blank to prefer managed virtual environment)"/>
-                                                <TextBlock Text="Leave empty to use the managed virtual environment or system PATH" 
-                                                           FontSize="11" 
-                                                           Foreground="{DynamicResource TextSecondaryBrush}" 
-                                                           Margin="0,0,0,0"/>
+                                                <TextBlock Text="{x:Static properties:Resources.NotebookLmPreviewNote}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextMutedBrush}"
+                                                           TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </StackPanel>
                                     </Border>

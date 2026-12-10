@@ -10,7 +10,7 @@ MeetingRecorder is a lightweight WPF desktop app that runs primarily from the sy
 - **Audio Library:** NAudio (WASAPI + LAME)
 - **AI Speech Recognition:** Alibaba Cloud DashScope WebSocket API (Paraformer-realtime-v2)
 - **AI Contextual Insights:** Alibaba Cloud DashScope Text Generation / Qwen LLM API
-- **NotebookLM Sync:** `notebooklm-py` CLI (Python, managed venv)
+- **NotebookLM Sync:** Official Google Gemini Notebook REST API (`notebook.googleapis.com/v1`) over `HttpClient` + OAuth 2.0
 - **DI Container:** Microsoft.Extensions.DependencyInjection
 - **Target OS:** Windows 10/11
 
@@ -102,7 +102,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 
 13. **Tray and App Host (`App.xaml.cs`)**
     - Enforces single-instance launch via a named `Mutex`.
-    - Configures culture, DI services (including `HttpClient`, `IInsightService`, `ITranscriptionService`, `IGlobalHotkeyService`, `IAudioDeviceService`, `IScreenCaptureService`, `IPythonEnvSetupService`), and theme.
+    - Configures culture, DI services (including `HttpClient`, `IGoogleAuthService`, `IInsightService`, `ITranscriptionService`, `IGlobalHotkeyService`, `IAudioDeviceService`, `IScreenCaptureService`), and theme.
     - Initializes `H.NotifyIcon.TaskbarIcon` as the tray entry point.
     - Suppresses the main window when launched with `--autostart`.
 
@@ -110,45 +110,35 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
     - Manages localized text strings (`Resources.resx` and `Resources.zh-CN.resx`) for UI controls.
     - Binds UI headers, buttons, and status labels to dynamic properties in `MainViewModel` that raise `PropertyChanged` events when the UI culture changes, enabling instant runtime translation updates without application restarts.
 
-15. **GoogleDriveSyncService (`ICloudSyncService`, `IGoogleDriveAccountService`)**
-    - Implements a thread-safe, non-blocking background queue using `System.Threading.Channels.Channel<string>`.
-    - Authenticates silently to Google Drive using `GoogleWebAuthorizationBroker` with access tokens securely encrypted locally using Windows DPAPI (`DpapiFileDataStore`) under the local application data directory (`%LocalAppData%\MeetingRecorder\token.json`).
-    - Exposes `IGoogleDriveAccountService` for account status queries, interactive login, and credential reset.
-    - Supports manual user authentication ("Sign in" button in the settings window) allowing immediate login testing with default (built-in) credentials.
-    - Automatically finds or creates a target folder named `"Meeting_Auto_Sync"` (or the path configured in `GoogleDriveFolderPath`) and uploads files asynchronously.
-    - Caches the resolved Drive folder ID in `AppSettings.GoogleDriveFolderId` to avoid re-querying on every restart.
+15. **GoogleAuthService (`IGoogleAuthService`) & GoogleDriveSyncService (`ICloudSyncService`, `IGoogleDriveAccountService`)**
+    - `GoogleAuthService` provides unified Google OAuth 2.0 authentication requesting both `drive.file` and `https://www.googleapis.com/auth/notebook` scopes, storing tokens encrypted locally using Windows DPAPI (`DpapiFileDataStore`) under `%LocalAppData%\MeetingRecorder\token.json`.
+    - Detects pre-refactor Drive-only tokens via `HasNotebookScopeAsync()` so the UI can prompt users to re-sign in for NotebookLM access.
+    - `GoogleDriveSyncService` implements a thread-safe, non-blocking background queue using `System.Threading.Channels.Channel<string>`, finds or creates the configured target folder, and caches the resolved Drive folder ID in `AppSettings.GoogleDriveFolderId`.
 
 16. **NotebookLmSyncService (`ICloudSyncService`)**
-    - Uploads audio recordings and transcript files to Google NotebookLM via the `notebooklm-py` CLI tool (`notebooklm source add`).
-    - Uses a `System.Threading.Channels.Channel<string>` background queue (same pattern as `GoogleDriveSyncService`).
-    - Resolves or creates a target notebook using a date-based pattern (e.g. `"Meetings {Year}-{Month}"`).
-    - Authentication state is tracked via `~/.notebooklm/profiles/default/storage_state.json`.
-    - Provides static helpers: `RunLoginAsync`, `RunLogoutAsync`, `IsNotebookLmAuthenticated`, `FindNotebookLmExecutable`, `ResolveNotebookName`.
+    - Uploads audio recordings (`.mp3`/`.wav`, up to 200 MiB) and transcript files (`.md`) to Google Gemini Notebook (NotebookLM) via the official REST API (`https://notebook.googleapis.com/v1` and `https://notebook.googleapis.com/upload/v1/{parent}/sources:upload`).
+    - Uses `IGoogleAuthService` for OAuth 2.0 Bearer tokens and a `System.Threading.Channels.Channel<string>` background queue with 3-attempt exponential backoff.
+    - Resolves or creates a target notebook using a date-based pattern (`{Year}`, `{Month}`, `{Day}`), paginating `GET /v1/notebooks` and caching `displayName -> notebooks/{id}` in `AppSettings.NotebookLmNotebookCache` (auto-invalidated on `404` or sign-out).
+    - Uses resumable upload (`uploadType=resumable`) for larger files (`> 5 MiB`) and simple media upload (`uploadType=media`) for small files.
 
-17. **PythonEnvSetupService (`IPythonEnvSetupService`)**
-    - Creates an isolated Python virtual environment under `%LocalAppData%\MeetingRecorder\python_env` using the host Python runtime detected on `PATH`.
-    - Installs and upgrades `notebooklm-py[browser]` and Playwright's Chromium browser component inside the venv.
-    - Runs the setup in the background, reporting progress via `SetupProgressChanged` events; supports cancellation.
-    - Exposes `IsVenvReady()` to check whether the `notebooklm` executable is installed.
-
-18. **FileIOService (`IFileIOService`)**
+17. **FileIOService (`IFileIOService`)**
     - Thin abstraction for file-system operations (`EnsureDirectory`, `AppendAllTextAsync`, `DeleteFile`, `GetFileSize`).
     - Injected into `SessionCoordinator` and `TranscriptionCoordinator` to keep them testable.
 
-19. **SystemDateTimeProvider (`IDateTimeProvider`)**
+18. **SystemDateTimeProvider (`IDateTimeProvider`)**
     - Wraps `DateTime.Now` so session timing logic in `SessionCoordinator` and `TranscriptionCoordinator` can be tested with fake timestamps.
 
-20. **SettingsViewModel**
+19. **SettingsViewModel**
     - Bridges settings configuration state with `SettingsWindow`.
-    - Provides controls for directory browsing, microphone device selection, theme selection, token clearing, Google Drive OAuth, Python environment setup, NotebookLM login/logout, and the **AI & Transcription** tab (DashScope API key, Base URL, Language Hint, Connection Testing, Mention Names, Qwen Model, Context Window).
+    - Provides controls for directory browsing, microphone device selection, theme selection, unified Google OAuth sign-in/sign-out, Google Drive & NotebookLM sync configuration, and the **AI & Transcription** tab (DashScope API key, Base URL, Language Hint, Connection Testing, Mention Names, Qwen Model, Context Window).
     - Saves settings on request and handles language transitions at runtime.
 
-21. **DashScopePhraseService (`IDashScopePhraseService`)**
+20. **DashScopePhraseService (`IDashScopePhraseService`)**
     - Interacts with DashScope ASR Customization / Phrase API (`POST /api/v1/services/audio/asr/phrase`).
     - Compiles custom hotword dictionaries with integer weights ([1..5]) to create a `Vocabulary ID` (`phrase_id`).
     - Parses both user-specified hotwords and configured mention names into phrase weight dictionaries.
 
-22. **GitHubUpdateService (`IUpdateService`)**
+21. **GitHubUpdateService (`IUpdateService`)**
     - Checks for updates from GitHub releases, compares versions, and downloads/extracts updates.
     - Spawns a background self-replacing batch script to perform file copying and app restart upon update completion.
     - Resolves application version via `GetCurrentVersion()` checking `InformationalVersion`, `FileVersionInfo`, and `AssemblyVersion` to ensure full 4-digit version accuracy (e.g. revision/build updates).
@@ -196,7 +186,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
 - `QwenModel` (Qwen LLM model name, default: `"qwen-turbo"`)
 - `NotebookLmEnabled` (enable/disable NotebookLM sync)
 - `NotebookLmNotebookPattern` (notebook name pattern with `{Year}`, `{Month}`, `{Day}` tokens; default: `"Meetings {Year}-{Month}"`)
-- `NotebookLmCliPath` (optional override path to the `notebooklm` CLI executable)
+- `NotebookLmNotebookCache` (cached `displayName -> notebooks/{id}` map, auto-invalidated on 404 or sign-out)
 
 ### Persistence
 Settings are automatically saved as JSON in the local application data directory (`%LocalAppData%\MeetingRecorder\settings.json`) whenever they are updated from the UI or Settings Window. On application startup, settings are loaded from this file or default settings are created if it does not exist.
@@ -225,6 +215,7 @@ Folder existence checks are case-insensitive. If a user specifies a target folde
     │   ├── FileIOService.cs
     │   ├── GitHubUpdateService.cs
     │   ├── GlobalHotkeyService.cs
+    │   ├── GoogleAuthService.cs
     │   ├── GoogleDriveSyncService.cs
     │   ├── IAudioDeviceService.cs
     │   ├── IAudioRecorder.cs
@@ -233,15 +224,14 @@ Folder existence checks are case-insensitive. If a user specifies a target folde
     │   ├── IDateTimeProvider.cs
     │   ├── IFileIOService.cs
     │   ├── IGlobalHotkeyService.cs
+    │   ├── IGoogleAuthService.cs
     │   ├── IGoogleDriveAccountService.cs
     │   ├── IInsightService.cs
-    │   ├── IPythonEnvSetupService.cs
     │   ├── IScreenCaptureService.cs
     │   ├── ITranscriptionService.cs
     │   ├── IUpdateService.cs
     │   ├── InsightEventArgs.cs
     │   ├── NotebookLmSyncService.cs
-    │   ├── PythonEnvSetupService.cs
     │   ├── QwenInsightService.cs
     │   ├── RecordingRequestedEventArgs.cs
     │   ├── ScreenCaptureService.cs

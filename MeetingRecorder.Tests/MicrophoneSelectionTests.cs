@@ -78,7 +78,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             _overlayViewModel,
-            pythonEnvSetupService: null,
             audioDeviceService: _audioDeviceMock.Object);
         vm.DeviceRefreshDebounceMs = 0;
         return vm;
@@ -193,7 +192,6 @@ public class MicrophoneSelectionTests : IDisposable
         var cloudSyncMock = new Mock<ICloudSyncService>();
         var updateMock = new Mock<IUpdateService>();
         var phraseMock = new Mock<IDashScopePhraseService>();
-        var pythonMock = new Mock<IPythonEnvSetupService>();
 
         _settings.MicrophoneDeviceId = "device-headset-id";
 
@@ -205,7 +203,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             phraseMock.Object,
-            pythonMock.Object,
             _audioDeviceMock.Object);
 
         vm.LoadMicrophones();
@@ -240,7 +237,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             _overlayViewModel,
-            pythonEnvSetupService: null,
             audioDeviceService: _audioDeviceMock.Object);
 
         vm.DeviceRefreshDebounceMs = 50;
@@ -266,7 +262,6 @@ public class MicrophoneSelectionTests : IDisposable
         var cloudSyncMock = new Mock<ICloudSyncService>();
         var updateMock = new Mock<IUpdateService>();
         var phraseMock = new Mock<IDashScopePhraseService>();
-        var pythonMock = new Mock<IPythonEnvSetupService>();
 
         _recorderMock.Setup(r => r.SwitchMicrophone(It.IsAny<string>())).Returns(true);
 
@@ -278,7 +273,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             phraseMock.Object,
-            pythonMock.Object,
             _audioDeviceMock.Object,
             audioRecorder: _recorderMock.Object);
 
@@ -296,7 +290,6 @@ public class MicrophoneSelectionTests : IDisposable
         var cloudSyncMock = new Mock<ICloudSyncService>();
         var updateMock = new Mock<IUpdateService>();
         var phraseMock = new Mock<IDashScopePhraseService>();
-        var pythonMock = new Mock<IPythonEnvSetupService>();
 
         using var mainVm = CreateMainViewModel();
         _serviceProviderMock.Setup(sp => sp.GetService(typeof(MainViewModel))).Returns(mainVm);
@@ -309,7 +302,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             phraseMock.Object,
-            pythonMock.Object,
             _audioDeviceMock.Object,
             audioRecorder: _recorderMock.Object);
 
@@ -344,7 +336,6 @@ public class MicrophoneSelectionTests : IDisposable
         var cloudSyncMock = new Mock<ICloudSyncService>();
         var updateMock = new Mock<IUpdateService>();
         var phraseMock = new Mock<IDashScopePhraseService>();
-        var pythonMock = new Mock<IPythonEnvSetupService>();
 
         var vm = new SettingsViewModel(
             _settings,
@@ -354,7 +345,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             phraseMock.Object,
-            pythonMock.Object,
             _audioDeviceMock.Object,
             audioRecorder: _recorderMock.Object);
 
@@ -376,7 +366,6 @@ public class MicrophoneSelectionTests : IDisposable
         var cloudSyncMock = new Mock<ICloudSyncService>();
         var updateMock = new Mock<IUpdateService>();
         var phraseMock = new Mock<IDashScopePhraseService>();
-        var pythonMock = new Mock<IPythonEnvSetupService>();
 
         _settings.MicrophoneDeviceId = "";
         _recorderMock.SetupGet(r => r.IsRecording).Returns(true);
@@ -390,7 +379,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             phraseMock.Object,
-            pythonMock.Object,
             _audioDeviceMock.Object,
             audioRecorder: _recorderMock.Object);
 
@@ -407,7 +395,6 @@ public class MicrophoneSelectionTests : IDisposable
         var cloudSyncMock = new Mock<ICloudSyncService>();
         var updateMock = new Mock<IUpdateService>();
         var phraseMock = new Mock<IDashScopePhraseService>();
-        var pythonMock = new Mock<IPythonEnvSetupService>();
 
         _settings.MicrophoneDeviceId = "missing-device-id";
 
@@ -419,7 +406,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             phraseMock.Object,
-            pythonMock.Object,
             _audioDeviceMock.Object,
             audioRecorder: _recorderMock.Object);
 
@@ -449,7 +435,6 @@ public class MicrophoneSelectionTests : IDisposable
         var cloudSyncMock = new Mock<ICloudSyncService>();
         var updateMock = new Mock<IUpdateService>();
         var phraseMock = new Mock<IDashScopePhraseService>();
-        var pythonMock = new Mock<IPythonEnvSetupService>();
 
         using var mainVm = CreateMainViewModel();
         _serviceProviderMock.Setup(sp => sp.GetService(typeof(MainViewModel))).Returns(mainVm);
@@ -462,7 +447,6 @@ public class MicrophoneSelectionTests : IDisposable
             _transcriptionServiceMock.Object,
             _insightServiceMock.Object,
             phraseMock.Object,
-            pythonMock.Object,
             _audioDeviceMock.Object,
             audioRecorder: _recorderMock.Object);
 

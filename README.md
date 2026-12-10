@@ -17,7 +17,7 @@ MeetingRecorder is a modern Windows application built with .NET 10 and WPF desig
 - **Light / Dark / System Theme**: Follows your Windows theme or can be pinned to light or dark mode in Settings.
 - **Secure Credential Storage**: DashScope API keys are stored encrypted on disk using Windows DPAPI; OAuth tokens are similarly protected.
 - **Google Drive Sync**: Automatically uploads recordings and transcripts to Google Drive after each meeting.
-- **NotebookLM Sync**: Optionally uploads recordings and transcripts to Google NotebookLM via `notebooklm-py`, organized by month.
+- **NotebookLM Sync**: Optionally uploads recordings and transcripts to Google Gemini Notebook (NotebookLM) via the official Gemini Notebook REST API, organized by month.
 - **Auto-Update**: Checks for new releases on GitHub at startup and prompts you to update.
 - **Process Whitelisting**: Pre-configured to recognize common meeting software including:
   - Zoom
@@ -34,12 +34,12 @@ MeetingRecorder is a modern Windows application built with .NET 10 and WPF desig
 - **Audio Engine**: [NAudio](https://github.com/naudio/NAudio) for WASAPI loopback and microphone capture.
 - **MP3 Encoding**: [NAudio.Lame](https://github.com/corey84/NAudio.Lame) for LAME MP3 conversion.
 - **AI & Transcription**: Alibaba Cloud DashScope WebSocket API (Paraformer-realtime ASR) + Qwen LLM API (Text Generation).
-- **Google Integration**: Google APIs (Drive v3, Auth) for cloud sync; `notebooklm-py` CLI for NotebookLM.
+- **Google Integration**: Google APIs (Drive v3, Auth, and Gemini Notebook REST API v1) for unified OAuth cloud sync.
 - **Tray Icon**: [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon) for system tray management.
 
 ## Project Structure
 
-- **MeetingRecorder/Services**: Core logic — audio detection (`AudioSessionDetector`), recording (`WasapiRecorder`), transcription (`DashScopeTranscriptionService`), mention/insight coordination (`TranscriptionCoordinator`), cloud sync (`GoogleDriveSyncService`, `NotebookLmSyncService`), Python environment management (`PythonEnvSetupService`), audio device enumeration (`AudioDeviceService`), and more.
+- **MeetingRecorder/Services**: Core logic — audio detection (`AudioSessionDetector`), recording (`WasapiRecorder`), transcription (`DashScopeTranscriptionService`), mention/insight coordination (`TranscriptionCoordinator`), unified Google OAuth (`GoogleAuthService`), cloud sync (`GoogleDriveSyncService`, `NotebookLmSyncService`), audio device enumeration (`AudioDeviceService`), and more.
 - **MeetingRecorder/ViewModels**: MVVM implementation including `MainViewModel` for state management, `SettingsViewModel`, `LogViewModel`, `TranscriptionOverlayViewModel`, and `UpdateViewModel`.
 - **MeetingRecorder/Models**: Application configuration (`AppSettings`) and data types.
 - **MeetingRecorder/App.xaml.cs**: Single-instance guard, DI composition root, tray lifecycle, theme & startup settings.
@@ -120,15 +120,15 @@ Follow these steps to generate a valid OAuth client ID and client secret:
    Open [Google Cloud Console](https://console.cloud.google.com/).
 2. **Create a New Project**:
    Click the project dropdown in the top bar, select **New Project**, name it (e.g., `MeetingRecorderSync`), and click **Create**.
-3. **Enable the Google Drive API**:
+3. **Enable the Google Drive & Gemini Notebook APIs**:
    - Go to **APIs & Services > Library** via the left menu.
-   - Search for `"Google Drive API"`.
-   - Click **Google Drive API** and click **Enable**.
+   - Search for and enable **Google Drive API**.
+   - Search for and enable **Gemini Notebook API** (`notebook.googleapis.com`).
 4. **Configure the OAuth Consent Screen**:
    - Go to **APIs & Services > OAuth consent screen**.
-   - Select **External** (or **Internal** if using a workspace account) and click **Create**.
+   - Select **External** (note: Gemini Notebook API Public Preview requires a personal Google account) and click **Create**.
    - Fill in the required fields (App name: `MeetingRecorder`, User support email, Developer contact email) and click **Save and Continue**.
-   - Under **Scopes**, click **Add or Remove Scopes**, search for or select `https://www.googleapis.com/auth/drive.file` (this scope restricts the app to only view and manage files/folders it creates, protecting other files in your Drive), click **Add to table**, then click **Save and Continue**.
+   - Under **Scopes**, click **Add or Remove Scopes** and add `https://www.googleapis.com/auth/drive.file` and `https://www.googleapis.com/auth/notebook`, then click **Save and Continue**.
    - Under **Test Users**, add your Google email address (the account you want to sync to) so you can authenticate during testing. Click **Save and Continue**.
    - Review the summary and click **Back to Dashboard**.
 5. **Create OAuth Client Credentials**:
@@ -140,22 +140,22 @@ Follow these steps to generate a valid OAuth client ID and client secret:
 6. **Obtain Client ID and Secret**:
    - A dialog will appear showing the Client ID and Client Secret. Copy these values to inject during build time, or input them directly into the application's Settings screen.
 
-## NotebookLM Synchronization Setup
+## NotebookLM (Gemini Notebook) Synchronization Setup
 
-MeetingRecorder can automatically add your meeting recordings and transcripts to a monthly Google NotebookLM notebook.
+MeetingRecorder can automatically upload your meeting recordings and transcripts to a monthly Google Gemini Notebook (NotebookLM) using the official **Gemini Notebook REST API** (`notebook.googleapis.com/v1`) — no Python or third-party CLI required.
 
 ### Prerequisites
-- **Python 3.10+** must be installed on your system and available on `PATH`.
+- A **personal Google account** (Google Workspace accounts are not yet supported during Google's Public Preview).
+- The OAuth client's Google Cloud project must have `notebook.googleapis.com` enabled.
 
 ### Setup
-1. Open **Settings** and navigate to the **NotebookLM** tab.
-2. Click **Setup Python Environment**. The app will create an isolated virtual environment and install `notebooklm-py` automatically.
-3. Once the environment is ready, click **Sign in to NotebookLM** to authenticate with your Google account in the browser.
-4. Enable the **NotebookLM Sync** toggle.
-5. (Optional) Customize the **Notebook Name Pattern** (default: `Meetings {Year}-{Month}`). Tokens `{Year}`, `{Month}`, and `{Day}` are replaced with the current date at upload time.
+1. Open **Settings** and navigate to the **Google Drive** (Cloud Sync) tab.
+2. In the **Google Account** card, click **Sign In** to authenticate once with both Google Drive and NotebookLM permissions.
+3. In the **NotebookLM (Gemini Notebook)** card, enable **Enable NotebookLM Upload**.
+4. (Optional) Customize the **Notebook Name Pattern** (default: `Meetings {Year}-{Month}`). Tokens `{Year}`, `{Month}`, and `{Day}` are replaced with the current date at upload time.
 
 ### How it Works
-After each recording session, the audio file and transcript are added as sources to the resolved (or newly created) notebook. The notebook name is resolved from the configured pattern and the recording's date.
+After each recording session, the audio file (`.mp3`/`.wav`, up to 200 MiB) and transcript (`.md`) are uploaded via the official `sources:upload` endpoint (using resumable upload for larger files and simple media upload for small files) into the resolved or newly created notebook. Resolved notebook resource names are cached locally and automatically re-resolved if a notebook is deleted remotely.
 
 ## License
 

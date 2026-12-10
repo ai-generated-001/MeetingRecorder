@@ -1,13 +1,10 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using Google.Apis.Auth.OAuth2;
-using Google.Apis.Auth.OAuth2.Flows;
 using Google.Apis.Drive.v3;
 using Google.Apis.Services;
 using MeetingRecorder.Models;
@@ -17,6 +14,8 @@ namespace MeetingRecorder.Services;
 public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAccountService, IDisposable
 {
     private readonly AppSettings _settings;
+    private readonly IGoogleAuthService _authService;
+    private readonly bool _ownsAuthService;
     private readonly Channel<string> _uploadChannel;
     private readonly CancellationTokenSource _cts;
     private readonly SemaphoreSlim _authSemaphore = new(1, 1);
@@ -34,9 +33,21 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
     /// <inheritdoc />
     public event EventHandler<string>? UploadEnqueued;
 
-    public GoogleDriveSyncService(AppSettings settings)
+    public GoogleDriveSyncService(AppSettings settings, IGoogleAuthService? authService = null)
     {
         _settings = settings;
+        if (authService != null)
+        {
+            _authService = authService;
+            _ownsAuthService = false;
+        }
+        else
+        {
+            _authService = new GoogleAuthService(settings);
+            _ownsAuthService = true;
+        }
+        _authService.CredentialsReset += OnAuthCredentialsReset;
+
         _uploadChannel = Channel.CreateUnbounded<string>(new UnboundedChannelOptions
         {
             SingleReader = true,
@@ -48,12 +59,14 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         _ = Task.Run(() => ProcessQueueAsync(_cts.Token));
     }
 
-    /// <summary>
-    /// Clears the cached DriveService so the next upload re-authenticates.
-    /// Call this after the user changes their OAuth credentials.
-    /// </summary>
-    public void ResetCredentials()
+    private void OnAuthCredentialsReset(object? sender, EventArgs e)
     {
+        ClearCachedDriveService();
+    }
+
+    private void ClearCachedDriveService()
+    {
+        if (_disposed) return;
         _authSemaphore.Wait();
         try
         {
@@ -65,6 +78,15 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         {
             _authSemaphore.Release();
         }
+    }
+
+    /// <summary>
+    /// Clears the cached DriveService so the next upload re-authenticates.
+    /// Call this after the user changes their OAuth credentials.
+    /// </summary>
+    public void ResetCredentials()
+    {
+        ClearCachedDriveService();
     }
 
     public void EnqueueUpload(string filePath)
@@ -191,41 +213,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         {
             if (_driveService != null) return _driveService;
 
-            ClientSecrets secrets = ResolveClientSecrets();
-
-            var tokenFolderPath = MeetingRecorder.App.TokenFolderPath;
-            var dpapiStore = new DpapiFileDataStore(tokenFolderPath);
-
-            // Use non-interactive auth: load the DPAPI-encrypted token that was stored
-            // when the user explicitly clicked "Sign in" in Settings. Never open a
-            // browser from this background thread — that silently hangs or fails.
-            var flow = new GoogleAuthorizationCodeFlow(new GoogleAuthorizationCodeFlow.Initializer
-            {
-                ClientSecrets = secrets,
-                DataStore = dpapiStore,
-                Scopes = new[] { DriveService.Scope.DriveFile }
-            });
-
-            var token = await flow.LoadTokenAsync("user", cancellationToken);
-            if (token == null)
-            {
-                throw new InvalidOperationException(
-                    "Not signed in to Google Drive. Please sign in from Settings.");
-            }
-
-            // Re-use the credential for auto-refresh during Drive API calls.
-            // The flow instance is intentionally not disposed here — the UserCredential
-            // holds a reference to it and needs it alive for future token refreshes.
-            var credential = new UserCredential(flow, "user", token);
-            if (credential.Token.IsStale)
-            {
-                bool refreshed = await credential.RefreshTokenAsync(cancellationToken);
-                if (!refreshed)
-                {
-                    throw new InvalidOperationException(
-                        "Google Drive session expired. Please re-sign in from Settings.");
-                }
-            }
+            var credential = await _authService.GetValidCredentialAsync(cancellationToken);
 
             _driveService = new DriveService(new BaseClientService.Initializer
             {
@@ -239,41 +227,6 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         {
             _authSemaphore.Release();
         }
-    }
-
-    private ClientSecrets ResolveClientSecrets()
-    {
-        return ResolveClientSecretsInternal(_settings.GoogleClientId, _settings.GoogleClientSecret);
-    }
-
-    private ClientSecrets ResolveClientSecretsInternal(string clientId, string clientSecret)
-    {
-        // Prefer custom user-supplied BYOK credentials if provided.
-        if (!string.IsNullOrWhiteSpace(clientId) && !string.IsNullOrWhiteSpace(clientSecret))
-        {
-            return new ClientSecrets
-            {
-                ClientId = clientId,
-                ClientSecret = clientSecret
-            };
-        }
-
-        // Fall back to the build-time injected client ID and secret.
-        var assembly = Assembly.GetExecutingAssembly();
-        var metadata = assembly.GetCustomAttributes<AssemblyMetadataAttribute>();
-        var injectedClientId = metadata.FirstOrDefault(a => a.Key == "GoogleClientId")?.Value;
-        var injectedClientSecret = metadata.FirstOrDefault(a => a.Key == "GoogleClientSecret")?.Value;
-
-        if (!string.IsNullOrWhiteSpace(injectedClientId) && !string.IsNullOrWhiteSpace(injectedClientSecret))
-        {
-            return new ClientSecrets
-            {
-                ClientId = injectedClientId,
-                ClientSecret = injectedClientSecret
-            };
-        }
-
-        throw new InvalidOperationException("No Google OAuth credentials found. Please enter your Client ID and Secret in Settings.");
     }
 
     private async Task<string> GetOrCreateFolderIdAsync(DriveService service, CancellationToken cancellationToken)
@@ -418,141 +371,15 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         return (createdFolder.Id, folderName);
     }
 
-    /// <summary>
-    /// Checks asynchronously if a token file is stored on disk and, if so, attempts to retrieve the user's email address.
-    /// Returns:
-    /// - "Not signed in" if no token file exists
-    /// - "Signed in as {email}" if a token exists and we retrieve the email
-    /// - "Signed in" if a token exists but we fail to retrieve the email (e.g. offline)
-    /// </summary>
-    public async Task<string> GetAccountStatusStringAsync(CancellationToken cancellationToken = default)
+    public Task<string> GetAccountStatusStringAsync(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var tokenFolderPath = MeetingRecorder.App.TokenFolderPath;
-            var tokenFilePath = Path.Combine(tokenFolderPath, "dpapi_user.dat");
-            if (!File.Exists(tokenFilePath))
-            {
-                return global::MeetingRecorder.Resources.GoogleDriveNotSignedIn;
-            }
-
-            // We have a token. Let's try to get client secrets to fetch the email.
-            ClientSecrets secrets;
-            try
-            {
-                secrets = ResolveClientSecrets();
-            }
-            catch
-            {
-                // If secrets can't be resolved, we can't fetch email, but we have a token.
-                return global::MeetingRecorder.Resources.GoogleDriveSignedIn;
-            }
-
-            var dpapiStore = new DpapiFileDataStore(tokenFolderPath);
-            var initializer = new GoogleAuthorizationCodeFlow.Initializer
-            {
-                ClientSecrets = secrets,
-                DataStore = dpapiStore,
-                Scopes = new[] { DriveService.Scope.DriveFile }
-            };
-
-            using var flow = new GoogleAuthorizationCodeFlow(initializer);
-            var token = await flow.LoadTokenAsync("user", cancellationToken);
-            if (token == null)
-            {
-                return global::MeetingRecorder.Resources.GoogleDriveNotSignedIn;
-            }
-
-            // Attempt to refresh if needed and get email
-            var credential = new UserCredential(flow, "user", token);
-            if (credential.Token.IsStale)
-            {
-                bool refreshed = await credential.RefreshTokenAsync(cancellationToken);
-                if (!refreshed)
-                {
-                    // Refresh failed, but we had a token file. Let's return SignedIn as fallback
-                    return global::MeetingRecorder.Resources.GoogleDriveSignedIn;
-                }
-            }
-
-            var driveService = new DriveService(new BaseClientService.Initializer
-            {
-                HttpClientInitializer = credential,
-                ApplicationName = "MeetingRecorder"
-            });
-
-            var aboutRequest = driveService.About.Get();
-            aboutRequest.Fields = "user(emailAddress)";
-            var about = await aboutRequest.ExecuteAsync(cancellationToken);
-            if (about?.User?.EmailAddress != null)
-            {
-                return string.Format(global::MeetingRecorder.Resources.GoogleDriveSignedInAs, about.User.EmailAddress);
-            }
-
-            return global::MeetingRecorder.Resources.GoogleDriveSignedIn;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Failed to get detailed account status: {ex.Message}");
-            // Double check if token file exists, as a safety fallback
-            var tokenFolderPath = MeetingRecorder.App.TokenFolderPath;
-            var tokenFilePath = Path.Combine(tokenFolderPath, "dpapi_user.dat");
-            if (File.Exists(tokenFilePath))
-            {
-                return global::MeetingRecorder.Resources.GoogleDriveSignedIn;
-            }
-            return global::MeetingRecorder.Resources.GoogleDriveNotSignedIn;
-        }
+        return _authService.GetAccountStatusStringAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// Force a manual login using either user-supplied OAuth credentials or default injected credentials.
-    /// Returns the updated account status string upon successful login.
-    /// </summary>
     public async Task<string> LoginAsync(string clientId, string clientSecret, CancellationToken cancellationToken)
     {
-        await _authSemaphore.WaitAsync(cancellationToken);
-        try
-        {
-            // Clear any active DriveService so we force re-authentication
-            _driveService?.Dispose();
-            _driveService = null;
-            _targetFolderId = null;
-
-            ClientSecrets secrets = ResolveClientSecretsInternal(clientId, clientSecret);
-
-            var tokenFolderPath = MeetingRecorder.App.TokenFolderPath;
-            var dpapiStore = new DpapiFileDataStore(tokenFolderPath);
-
-            // This will open a browser window for Google authentication.
-            var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
-                secrets,
-                new[] { DriveService.Scope.DriveFile },
-                "user",
-                cancellationToken,
-                dpapiStore);
-
-            _driveService = new DriveService(new BaseClientService.Initializer
-            {
-                HttpClientInitializer = credential,
-                ApplicationName = "MeetingRecorder"
-            });
-
-            // Fetch user info to verify credentials and update status
-            var aboutRequest = _driveService.About.Get();
-            aboutRequest.Fields = "user(emailAddress)";
-            var about = await aboutRequest.ExecuteAsync(cancellationToken);
-            if (about?.User?.EmailAddress != null)
-            {
-                return string.Format(global::MeetingRecorder.Resources.GoogleDriveSignedInAs, about.User.EmailAddress);
-            }
-
-            return global::MeetingRecorder.Resources.GoogleDriveSignedIn;
-        }
-        finally
-        {
-            _authSemaphore.Release();
-        }
+        ClearCachedDriveService();
+        return await _authService.LoginAsync(clientId, clientSecret, cancellationToken);
     }
 
     public bool IsOrganizing { get; private set; }
@@ -686,6 +513,8 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         if (_disposed) return;
         _disposed = true;
 
+        _authService.CredentialsReset -= OnAuthCredentialsReset;
+
         try
         {
             _cts.Cancel();
@@ -696,5 +525,10 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         _driveService?.Dispose();
         _authSemaphore.Dispose();
         _folderSemaphore.Dispose();
+
+        if (_ownsAuthService && _authService is IDisposable disposableAuth)
+        {
+            disposableAuth.Dispose();
+        }
     }
 }

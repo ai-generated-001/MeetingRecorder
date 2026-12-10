@@ -91,11 +91,6 @@ public partial class App : Application
         "MeetingRecorder",
         "token.json");
 
-    public static string PythonEnvFolderPath { get; set; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MeetingRecorder",
-        "python_env");
-
     private static AppSettings LoadSettings()
     {
         try
@@ -220,13 +215,18 @@ public partial class App : Application
         services.AddSingleton<IAudioSessionMonitor, AudioSessionDetector>();
         services.AddSingleton<IAudioDeviceService, AudioDeviceService>();
         services.AddSingleton<IAudioRecorder, WasapiRecorder>();
+        services.AddSingleton<IGoogleAuthService, GoogleAuthService>();
         services.AddSingleton<GoogleDriveSyncService>(sp =>
-            new GoogleDriveSyncService(sp.GetRequiredService<AppSettings>()));
+            new GoogleDriveSyncService(
+                sp.GetRequiredService<AppSettings>(),
+                sp.GetRequiredService<IGoogleAuthService>()));
         services.AddSingleton<ICloudSyncService>(sp => sp.GetRequiredService<GoogleDriveSyncService>());
         services.AddSingleton<IGoogleDriveAccountService>(sp => sp.GetRequiredService<GoogleDriveSyncService>());
         services.AddSingleton<NotebookLmSyncService>(sp =>
-            new NotebookLmSyncService(sp.GetRequiredService<AppSettings>()));
-        services.AddSingleton<IPythonEnvSetupService, PythonEnvSetupService>();
+            new NotebookLmSyncService(
+                sp.GetRequiredService<AppSettings>(),
+                sp.GetRequiredService<IGoogleAuthService>(),
+                dateTimeProvider: sp.GetRequiredService<IDateTimeProvider>()));
         services.AddSingleton<SessionCoordinator>(sp =>
             new SessionCoordinator(
                 sp.GetRequiredService<IAudioSessionMonitor>(),
@@ -314,12 +314,6 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        try
-        {
-            _serviceProvider?.GetService<IPythonEnvSetupService>()?.Cancel();
-        }
-        catch { }
-
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _notifyIcon?.Dispose();
         try

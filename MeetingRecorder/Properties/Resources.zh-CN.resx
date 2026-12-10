@@ -338,4 +338,40 @@
   <data name="Refresh" xml:space="preserve">
     <value>刷新</value>
   </data>
+  <data name="GoogleAccountSection" xml:space="preserve">
+    <value>Google 账号</value>
+  </data>
+  <data name="GoogleAccountDescription" xml:space="preserve">
+    <value>登录一次 Google 账号，即可将录音同步至 Google 云端硬盘和 NotebookLM。</value>
+  </data>
+  <data name="GoogleSignOutButton" xml:space="preserve">
+    <value>退出登录</value>
+  </data>
+  <data name="GoogleDriveDescription" xml:space="preserve">
+    <value>自动将录音和转写文本同步到您的 Google 云端硬盘。</value>
+  </data>
+  <data name="NotebookLmSection" xml:space="preserve">
+    <value>NotebookLM (Gemini 笔记本)</value>
+  </data>
+  <data name="NotebookLmDescription" xml:space="preserve">
+    <value>通过官方 API 自动将录音和转写文本上传到 Google Gemini 笔记本。</value>
+  </data>
+  <data name="NotebookLmEnabledLabel" xml:space="preserve">
+    <value>启用 NotebookLM 上传</value>
+  </data>
+  <data name="NotebookLmPatternLabel" xml:space="preserve">
+    <value>笔记本命名规则：</value>
+  </data>
+  <data name="NotebookLmPatternHint" xml:space="preserve">
+    <value>支持的占位符：{Year}、{Month}、{Day}（例如 'Meetings {Year}-{Month}' 将生成 'Meetings 2026-09'）</value>
+  </data>
+  <data name="NotebookLmPreviewNote" xml:space="preserve">
+    <value>注意：在公测期间，Gemini 笔记本 API 仅支持个人 Google 账号（暂不支持 Workspace 企业账号）。</value>
+  </data>
+  <data name="NotebookLmSignInRequired" xml:space="preserve">
+    <value>请先在上方登录您的 Google 账号以启用 NotebookLM 上传。</value>
+  </data>
+  <data name="NotebookLmReauthRequired" xml:space="preserve">
+    <value>当前 Google 登录会话未包含 NotebookLM 权限，请点击上方的“登录”重新授权。</value>
+  </data>
 </root>
