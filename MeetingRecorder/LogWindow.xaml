@@ -72,34 +72,28 @@
                 Background="{DynamicResource DriveCardBackgroundBrush}"
                 BorderBrush="{DynamicResource DriveCardBorderBrush}"
                 BorderThickness="1" CornerRadius="8">
-            <ScrollViewer x:Name="LogScrollViewer"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Auto"
-                          Padding="10,8">
-                <ItemsControl x:Name="LogItemsControl" ItemsSource="{Binding LogEntries}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Margin="0,2">
-                                <TextBlock Text="{Binding TimestampText}"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                           FontFamily="Consolas, Courier New"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,8,0"/>
-                                <TextBlock Text="{Binding Icon}"
-                                           FontSize="12"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,6,0"/>
-                                <TextBlock Text="{Binding Message}"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource WindowForegroundBrush}"
-                                           TextWrapping="NoWrap"
-                                           VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+            <RichTextBox x:Name="LogRichTextBox"
+                         IsReadOnly="True"
+                         IsReadOnlyCaretVisible="False"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="10,8"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Disabled"
+                         FocusVisualStyle="{x:Null}"
+                         FontFamily="Segoe UI"
+                         FontSize="12"
+                         Foreground="{DynamicResource WindowForegroundBrush}"
+                         SelectionBrush="{DynamicResource ControlFocusedBorderBrush}"
+                         SelectionOpacity="0.35">
+                <RichTextBox.ContextMenu>
+                    <ContextMenu Foreground="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}">
+                        <MenuItem Command="ApplicationCommands.Copy" Header="Copy" />
+                        <MenuItem Command="ApplicationCommands.SelectAll" Header="Select All" />
+                    </ContextMenu>
+                </RichTextBox.ContextMenu>
+                <FlowDocument x:Name="LogDocument" PagePadding="0"/>
+            </RichTextBox>
         </Border>
 
         <!-- Footer -->
