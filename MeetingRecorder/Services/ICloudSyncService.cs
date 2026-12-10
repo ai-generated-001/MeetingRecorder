@@ -18,6 +18,10 @@ public class OrganizeProgressEventArgs : EventArgs
     }
 }
 
+public interface INotebookLmSyncService : ICloudSyncService
+{
+}
+
 public interface ICloudSyncService
 {
     void EnqueueUpload(string filePath);

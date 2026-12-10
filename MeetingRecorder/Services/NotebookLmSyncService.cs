@@ -15,7 +15,7 @@ using MeetingRecorder.Models;
 
 namespace MeetingRecorder.Services;
 
-public sealed class NotebookLmSyncService : ICloudSyncService, IDisposable
+public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
 {
     public const string ApiBaseUrl = "https://notebook.googleapis.com/v1";
     public const string UploadBaseUrl = "https://notebook.googleapis.com/upload/v1";

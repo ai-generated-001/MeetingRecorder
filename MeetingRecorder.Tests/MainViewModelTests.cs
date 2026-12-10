@@ -21,7 +21,7 @@ public class MainViewModelTests
     private readonly Mock<IFileIOService> _fileIOServiceMock;
     private readonly Mock<IDateTimeProvider> _dateTimeProviderMock;
     private readonly Mock<ICloudSyncService> _cloudSyncMock;
-    private readonly Mock<ICloudSyncService> _notebookLmSyncMock;
+    private readonly Mock<INotebookLmSyncService> _notebookLmSyncMock;
     private readonly Mock<IServiceProvider> _serviceProviderMock;
 
     public MainViewModelTests()
@@ -37,7 +37,7 @@ public class MainViewModelTests
         _fileIOServiceMock = new Mock<IFileIOService>();
         _dateTimeProviderMock = new Mock<IDateTimeProvider>();
         _cloudSyncMock = new Mock<ICloudSyncService>();
-        _notebookLmSyncMock = new Mock<ICloudSyncService>();
+        _notebookLmSyncMock = new Mock<INotebookLmSyncService>();
         _serviceProviderMock = new Mock<IServiceProvider>();
 
         // Set up coordinator dependencies

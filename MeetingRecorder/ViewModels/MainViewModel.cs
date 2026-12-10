@@ -39,7 +39,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly IFileIOService _fileIOService;
     private readonly IDateTimeProvider _dateTimeProvider;
     private readonly ICloudSyncService _cloudSyncService;
-    private readonly ICloudSyncService? _notebookLmSyncService;
+    private readonly INotebookLmSyncService? _notebookLmSyncService;
     private readonly IServiceProvider _serviceProvider;
     private readonly AppLogger _appLogger;
 
@@ -241,7 +241,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IServiceProvider serviceProvider,
         AppLogger? appLogger = null,
         IAudioDeviceService? audioDeviceService = null,
-        ICloudSyncService? notebookLmSyncService = null)
+        INotebookLmSyncService? notebookLmSyncService = null)
     {
         _settings = settings;
         _recorder = recorder;

@@ -172,6 +172,7 @@ public partial class App : Application
                 sp.GetRequiredService<AppSettings>(),
                 sp.GetRequiredService<IGoogleAuthService>(),
                 dateTimeProvider: sp.GetRequiredService<IDateTimeProvider>()));
+        services.AddSingleton<INotebookLmSyncService>(sp => sp.GetRequiredService<NotebookLmSyncService>());
         services.AddSingleton<SessionCoordinator>(sp =>
             new SessionCoordinator(
                 sp.GetRequiredService<IAudioSessionMonitor>(),
