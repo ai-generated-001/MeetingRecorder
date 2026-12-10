@@ -19,9 +19,6 @@ public class SettingsViewModelTests : IDisposable
     private readonly Mock<ICloudSyncService> _cloudSyncMock;
     private readonly Mock<IServiceProvider> _serviceProviderMock;
     private readonly Mock<IUpdateService> _updateServiceMock;
-    private readonly Mock<ITranscriptionService> _transcriptionServiceMock;
-    private readonly Mock<IInsightService> _insightServiceMock;
-    private readonly Mock<IDashScopePhraseService> _phraseServiceMock;
     private readonly Mock<IGoogleAuthService> _googleAuthMock;
     private readonly string _tempSettingsPath;
     private readonly string _tempTokenPath;
@@ -45,25 +42,11 @@ public class SettingsViewModelTests : IDisposable
             StartWithWindows = true,
             MinFileSizeMb = 2.5,
             AutoCheckUpdates = true,
-            Theme = "Dark",
-            TranscriptionEnabled = true,
-            DashScopeApiKey = "sk-test-key",
-            DashScopeBaseUrl = "https://dashscope.aliyuncs.com",
-            TranscriptionLanguage = "zh",
-            ShowTranscriptionOverlay = false,
-            VocabularyId = "voc-12345",
-            Hotwords = "张伟:5, Alex:5",
-            InsightsEnabled = true,
-            MentionNames = new List<string> { "Alex", "张伟" },
-            InsightContextSeconds = 45,
-            QwenModel = "qwen-turbo"
+            Theme = "Dark"
         };
         _cloudSyncMock = new Mock<ICloudSyncService>();
         _serviceProviderMock = new Mock<IServiceProvider>();
         _updateServiceMock = new Mock<IUpdateService>();
-        _transcriptionServiceMock = new Mock<ITranscriptionService>();
-        _insightServiceMock = new Mock<IInsightService>();
-        _phraseServiceMock = new Mock<IDashScopePhraseService>();
         _googleAuthMock = new Mock<IGoogleAuthService>();
         _googleAuthMock.Setup(x => x.GetAccountStatusStringAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(Resources.GoogleDriveNotSignedIn);
@@ -76,9 +59,6 @@ public class SettingsViewModelTests : IDisposable
             _cloudSyncMock.Object,
             _serviceProviderMock.Object,
             _updateServiceMock.Object,
-            _transcriptionServiceMock.Object,
-            _insightServiceMock.Object,
-            _phraseServiceMock.Object,
             googleAuthService: _googleAuthMock.Object);
     }
 
@@ -113,15 +93,6 @@ public class SettingsViewModelTests : IDisposable
         vm.GoogleDriveFolderPath.Should().Be("DriveFolder");
         vm.StartWithWindows.Should().BeTrue();
         vm.MinFileSizeMb.Should().Be(2.5);
-        vm.TranscriptionEnabled.Should().BeTrue();
-        vm.DashScopeApiKey.Should().Be("sk-test-key");
-        vm.DashScopeBaseUrl.Should().Be("https://dashscope.aliyuncs.com");
-        vm.VocabularyId.Should().Be("voc-12345");
-        vm.HotwordsText.Should().Be("张伟:5, Alex:5");
-        vm.InsightsEnabled.Should().BeTrue();
-        vm.MentionNamesText.Should().Be("Alex, 张伟");
-        vm.InsightContextSeconds.Should().Be(45);
-        vm.QwenModel.Should().Be("qwen-turbo");
         vm.RememberMicrophoneDevice.Should().BeTrue();
     }
 
@@ -137,10 +108,6 @@ public class SettingsViewModelTests : IDisposable
         vm.MinFileSizeMb = 5.0;
         vm.SelectedMicrophoneDeviceId = "custom-mic-id";
         vm.RememberMicrophoneDevice = true;
-        vm.DashScopeApiKey = "sk-new-key";
-        vm.MentionNamesText = "Alice, Bob, 王五";
-        vm.InsightContextSeconds = 60;
-        vm.QwenModel = "qwen-max";
 
         bool? requestCloseResult = null;
         vm.RequestClose += (sender, result) => requestCloseResult = result;
@@ -156,10 +123,6 @@ public class SettingsViewModelTests : IDisposable
         _settings.MinFileSizeMb.Should().Be(5.0);
         _settings.RememberMicrophoneDevice.Should().BeTrue();
         _settings.MicrophoneDeviceId.Should().Be("custom-mic-id");
-        _settings.DashScopeApiKey.Should().Be("sk-new-key");
-        _settings.MentionNames.Should().ContainInOrder("Alice", "Bob", "王五");
-        _settings.InsightContextSeconds.Should().Be(60);
-        _settings.QwenModel.Should().Be("qwen-max");
         requestCloseResult.Should().BeTrue();
     }
 

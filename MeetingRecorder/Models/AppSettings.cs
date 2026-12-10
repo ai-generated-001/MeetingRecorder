@@ -95,30 +95,6 @@ public class AppSettings
     /// </summary>
     public string SkippedVersion { get; set; } = "";
 
-    // Transcription Settings (DashScope Paraformer Real-time)
-    public bool TranscriptionEnabled { get; set; } = false;
-    
-    [JsonIgnore]
-    public string DashScopeApiKey { get; set; } = "";
-
-    /// <summary>
-    /// DPAPI-encrypted ciphertext for DashScopeApiKey in Base64.
-    /// Persisted in settings.json instead of plaintext key.
-    /// </summary>
-    public string? EncryptedDashScopeApiKey { get; set; }
-
-    public string DashScopeBaseUrl { get; set; } = "https://dashscope.aliyuncs.com";
-    public string TranscriptionLanguage { get; set; } = "auto";
-    public bool ShowTranscriptionOverlay { get; set; } = true;
-    public string VocabularyId { get; set; } = "";
-    public string Hotwords { get; set; } = "";
-
-    // AI Insights Settings (Qwen LLM)
-    public bool InsightsEnabled { get; set; } = true;
-    public List<string> MentionNames { get; set; } = new();
-    public int InsightContextSeconds { get; set; } = 30;
-    public string QwenModel { get; set; } = "qwen-turbo";
-
     // NotebookLM (Gemini Notebook) Settings
     /// <summary>
     /// When true, recordings are uploaded to Google Gemini Notebook (NotebookLM)

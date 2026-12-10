@@ -170,8 +170,6 @@ public sealed class SessionCoordinator : IDisposable
                 try
                 {
                     _fileIOService.DeleteFile(_currentAudioPath);
-                    string transcriptPath = Path.ChangeExtension(_currentAudioPath, ".txt");
-                    _fileIOService.DeleteFile(transcriptPath);
                     System.Diagnostics.Debug.WriteLine($"Discarded recording ({discardReason}): {_currentAudioPath}");
                 }
                 catch (Exception ex)
@@ -185,21 +183,11 @@ public sealed class SessionCoordinator : IDisposable
             if (_settings.GoogleDriveEnabled && _currentAudioPath != null)
             {
                 _cloudSyncService.EnqueueUpload(_currentAudioPath);
-                string transcriptPath = Path.ChangeExtension(_currentAudioPath, ".txt");
-                if (File.Exists(transcriptPath))
-                {
-                    _cloudSyncService.EnqueueUpload(transcriptPath);
-                }
             }
 
             if (_settings.NotebookLmEnabled && _notebookLmSyncService != null && _currentAudioPath != null)
             {
                 _notebookLmSyncService.EnqueueUpload(_currentAudioPath);
-                string transcriptPath = Path.ChangeExtension(_currentAudioPath, ".txt");
-                if (File.Exists(transcriptPath))
-                {
-                    _notebookLmSyncService.EnqueueUpload(transcriptPath);
-                }
             }
         }
 

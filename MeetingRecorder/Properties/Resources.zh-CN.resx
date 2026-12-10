@@ -296,27 +296,6 @@
   <data name="GeneralSettings" xml:space="preserve">
     <value>常规设置</value>
   </data>
-  <data name="AiFeatureLabel" xml:space="preserve">
-    <value>AI 功能</value>
-  </data>
-  <data name="AiFeatureOn" xml:space="preserve">
-    <value>AI: 已开启</value>
-  </data>
-  <data name="AiFeatureOff" xml:space="preserve">
-    <value>AI: 已关闭</value>
-  </data>
-  <data name="TurnOnAi" xml:space="preserve">
-    <value>开启 AI</value>
-  </data>
-  <data name="TurnOffAi" xml:space="preserve">
-    <value>关闭 AI</value>
-  </data>
-  <data name="ToggleAi" xml:space="preserve">
-    <value>切换 AI 功能</value>
-  </data>
-  <data name="ApiKeyMissingPrompt" xml:space="preserve">
-    <value>尚未配置 DashScope API Key，请在设置中配置。</value>
-  </data>
   <data name="MicrophoneDeviceLabel" xml:space="preserve">
     <value>麦克风输入设备</value>
   </data>
@@ -348,13 +327,13 @@
     <value>退出登录</value>
   </data>
   <data name="GoogleDriveDescription" xml:space="preserve">
-    <value>自动将录音和转写文本同步到您的 Google 云端硬盘。</value>
+    <value>自动将录音同步到您的 Google 云端硬盘。</value>
   </data>
   <data name="NotebookLmSection" xml:space="preserve">
     <value>NotebookLM (Gemini 笔记本)</value>
   </data>
   <data name="NotebookLmDescription" xml:space="preserve">
-    <value>通过官方 API 自动将录音和转写文本上传到 Google Gemini 笔记本。</value>
+    <value>通过官方 API 自动将录音上传到 Google Gemini 笔记本。</value>
   </data>
   <data name="NotebookLmEnabledLabel" xml:space="preserve">
     <value>启用 NotebookLM 上传</value>

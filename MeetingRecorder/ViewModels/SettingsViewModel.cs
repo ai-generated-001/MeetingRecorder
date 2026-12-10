@@ -24,7 +24,6 @@ public partial class SettingsViewModel : ObservableObject
     private readonly IGoogleAuthService? _googleAuthService;
     private readonly IServiceProvider _serviceProvider;
     private readonly IUpdateService _updateService;
-    private readonly ITranscriptionService _transcriptionService;
 
     [ObservableProperty]
     private bool _autoCheckUpdates;
@@ -56,52 +55,6 @@ public partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _startWithWindows;
-
-    // Transcription & AI Insights properties
-    [ObservableProperty]
-    private bool _transcriptionEnabled;
-
-    [ObservableProperty]
-    private string _dashScopeApiKey = "";
-
-    [ObservableProperty]
-    private string _dashScopeBaseUrl = "https://dashscope.aliyuncs.com";
-
-    [ObservableProperty]
-    private string _transcriptionLanguage = "auto";
-
-    [ObservableProperty]
-    private bool _showTranscriptionOverlay;
-
-    [ObservableProperty]
-    private bool _insightsEnabled = true;
-
-    [ObservableProperty]
-    private string _mentionNamesText = "";
-
-    [ObservableProperty]
-    private int _insightContextSeconds = 30;
-
-    [ObservableProperty]
-    private string _qwenModel = "qwen-turbo";
-
-    [ObservableProperty]
-    private string _vocabularyId = "";
-
-    [ObservableProperty]
-    private string _hotwordsText = "";
-
-    [ObservableProperty]
-    private string _compileHotwordsStatus = "";
-
-    [ObservableProperty]
-    private System.Windows.Media.Brush _compileHotwordsStatusForeground = System.Windows.Media.Brushes.Gray;
-
-    [ObservableProperty]
-    private string _testConnectionStatus = "";
-
-    [ObservableProperty]
-    private System.Windows.Media.Brush _testConnectionStatusForeground = System.Windows.Media.Brushes.Gray;
 
     [ObservableProperty]
     private string _googleClientId = "";
@@ -174,22 +127,6 @@ public partial class SettingsViewModel : ObservableObject
         new(Resources.ThemeDark, "Dark")
     ];
 
-    public List<string> SupportedQwenModels { get; } = ["qwen-turbo", "qwen-plus", "qwen-max"];
-
-    public List<LanguageItem> SupportedTranscriptionLanguages { get; } =
-    [
-        new("Auto Detect", "auto"),
-        new("Chinese (中文)", "zh"),
-        new("English", "en"),
-        new("Japanese (日本語)", "ja"),
-        new("Korean (한국어)", "ko"),
-        new("French (Français)", "fr"),
-        new("German (Deutsch)", "de"),
-        new("Spanish (Español)", "es")
-    ];
-
-    private readonly IInsightService _insightService;
-    private readonly IDashScopePhraseService _phraseService;
     private readonly IAudioDeviceService? _audioDeviceService;
     private readonly IAudioRecorder? _audioRecorder;
 
@@ -198,9 +135,6 @@ public partial class SettingsViewModel : ObservableObject
         ICloudSyncService cloudSyncService,
         IServiceProvider serviceProvider,
         IUpdateService updateService,
-        ITranscriptionService transcriptionService,
-        IInsightService insightService,
-        IDashScopePhraseService phraseService,
         IAudioDeviceService? audioDeviceService = null,
         IGoogleAuthService? googleAuthService = null,
         IAudioRecorder? audioRecorder = null)
@@ -209,9 +143,6 @@ public partial class SettingsViewModel : ObservableObject
         _cloudSyncService = cloudSyncService;
         _serviceProvider = serviceProvider;
         _updateService = updateService;
-        _transcriptionService = transcriptionService;
-        _insightService = insightService;
-        _phraseService = phraseService;
         _audioDeviceService = audioDeviceService ?? serviceProvider.GetService(typeof(IAudioDeviceService)) as IAudioDeviceService;
         _googleAuthService = googleAuthService ?? serviceProvider.GetService(typeof(IGoogleAuthService)) as IGoogleAuthService;
         _audioRecorder = audioRecorder ?? serviceProvider.GetService(typeof(IAudioRecorder)) as IAudioRecorder;
@@ -239,23 +170,10 @@ public partial class SettingsViewModel : ObservableObject
         RememberMicrophoneDevice = _settings.RememberMicrophoneDevice;
         MinFileSizeMb = _settings.MinFileSizeMb;
 
-        TranscriptionEnabled = _settings.TranscriptionEnabled;
-        DashScopeApiKey = _settings.DashScopeApiKey ?? "";
-        DashScopeBaseUrl = string.IsNullOrWhiteSpace(_settings.DashScopeBaseUrl) ? "https://dashscope.aliyuncs.com" : _settings.DashScopeBaseUrl;
-        TranscriptionLanguage = _settings.TranscriptionLanguage ?? "auto";
-        ShowTranscriptionOverlay = _settings.ShowTranscriptionOverlay;
-        VocabularyId = _settings.VocabularyId ?? "";
-        HotwordsText = _settings.Hotwords ?? "";
-
         NotebookLmEnabled = _settings.NotebookLmEnabled;
         NotebookLmNotebookPattern = string.IsNullOrWhiteSpace(_settings.NotebookLmNotebookPattern)
             ? "Meetings {Year}{Month}"
             : _settings.NotebookLmNotebookPattern;
-
-        InsightsEnabled = _settings.InsightsEnabled;
-        MentionNamesText = string.Join(", ", _settings.MentionNames ?? new List<string>());
-        InsightContextSeconds = _settings.InsightContextSeconds <= 0 ? 30 : _settings.InsightContextSeconds;
-        QwenModel = string.IsNullOrWhiteSpace(_settings.QwenModel) ? "qwen-turbo" : _settings.QwenModel;
 
         var version = GitHubUpdateService.GetCurrentVersion();
         UpdateStatusText = string.Format("Version: {0}", version);
@@ -418,114 +336,6 @@ public partial class SettingsViewModel : ObservableObject
                 }
             }
         });
-    }
-
-    [RelayCommand]
-    private async Task CompileHotwordsAsync(object? parameter)
-    {
-        var passwordBox = parameter as System.Windows.Controls.PasswordBox;
-        string key = passwordBox?.Password?.Trim() ?? DashScopeApiKey.Trim();
-
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            CompileHotwordsStatus = "API Key is required to compile hotwords.";
-            CompileHotwordsStatusForeground = System.Windows.Media.Brushes.OrangeRed;
-            return;
-        }
-
-        // Parse hotwords from both HotwordsText and MentionNamesText
-        var mentionList = (MentionNamesText ?? "")
-            .Split(new[] { ',', ';', '\n', '\r', '，', '；' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(s => s.Trim())
-            .Where(s => !string.IsNullOrWhiteSpace(s));
-
-        var phrases = DashScopePhraseService.ParseHotwords(HotwordsText, mentionList);
-        if (phrases.Count == 0)
-        {
-            CompileHotwordsStatus = "Please enter at least one hotword or mention name.";
-            CompileHotwordsStatusForeground = System.Windows.Media.Brushes.Orange;
-            return;
-        }
-
-        IsUiEnabled = false;
-        CompileHotwordsStatus = $"Compiling {phrases.Count} hotwords on DashScope...";
-        CompileHotwordsStatusForeground = System.Windows.Media.Brushes.Orange;
-
-        try
-        {
-            string? resultId = await _phraseService.CreatePhrasesAsync(key, DashScopeBaseUrl, "paraformer-realtime-v1", phrases, CancellationToken.None);
-            if (!string.IsNullOrWhiteSpace(resultId))
-            {
-                VocabularyId = resultId;
-                _settings.VocabularyId = resultId;
-                CompileHotwordsStatus = $"Hotwords compiled! ID: {resultId} ✅";
-                CompileHotwordsStatusForeground = System.Windows.Media.Brushes.Green;
-            }
-            else
-            {
-                CompileHotwordsStatus = "Compilation returned no ID. ❌";
-                CompileHotwordsStatusForeground = System.Windows.Media.Brushes.Red;
-            }
-        }
-        catch (Exception ex)
-        {
-            CompileHotwordsStatus = $"Compilation failed: {ex.Message}";
-            CompileHotwordsStatusForeground = System.Windows.Media.Brushes.Red;
-        }
-        finally
-        {
-            IsUiEnabled = true;
-        }
-    }
-
-    [RelayCommand]
-    private async Task TestConnectionAsync(object? parameter)
-    {
-        var passwordBox = parameter as System.Windows.Controls.PasswordBox;
-        string key = passwordBox?.Password?.Trim() ?? DashScopeApiKey.Trim();
-
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            TestConnectionStatus = "API Key is empty.";
-            TestConnectionStatusForeground = System.Windows.Media.Brushes.OrangeRed;
-            return;
-        }
-
-        IsUiEnabled = false;
-        TestConnectionStatus = "Testing connection...";
-        TestConnectionStatusForeground = System.Windows.Media.Brushes.Orange;
-
-        try
-        {
-            if (_insightService is QwenInsightService qwenService)
-            {
-                bool ok = await qwenService.TestConnectionAsync(key, DashScopeBaseUrl, QwenModel, CancellationToken.None);
-                if (ok)
-                {
-                    TestConnectionStatus = "Connection successful! ✅";
-                    TestConnectionStatusForeground = System.Windows.Media.Brushes.Green;
-                }
-                else
-                {
-                    TestConnectionStatus = "Connection failed. Please check key & base URL. ❌";
-                    TestConnectionStatusForeground = System.Windows.Media.Brushes.Red;
-                }
-            }
-            else
-            {
-                TestConnectionStatus = "Ready";
-                TestConnectionStatusForeground = System.Windows.Media.Brushes.Green;
-            }
-        }
-        catch (Exception ex)
-        {
-            TestConnectionStatus = $"Connection error: {ex.Message}";
-            TestConnectionStatusForeground = System.Windows.Media.Brushes.Red;
-        }
-        finally
-        {
-            IsUiEnabled = true;
-        }
     }
 
     [RelayCommand]
@@ -779,24 +589,6 @@ public partial class SettingsViewModel : ObservableObject
         _settings.RememberMicrophoneDevice = RememberMicrophoneDevice;
         _settings.MinFileSizeMb = MinFileSizeMb;
         _settings.MicrophoneDeviceId = RememberMicrophoneDevice ? (SelectedMicrophoneDeviceId ?? "") : "";
-
-        _settings.TranscriptionEnabled = TranscriptionEnabled;
-        _settings.DashScopeApiKey = DashScopeApiKey;
-        _settings.DashScopeBaseUrl = string.IsNullOrWhiteSpace(DashScopeBaseUrl) ? "https://dashscope.aliyuncs.com" : DashScopeBaseUrl.Trim();
-        _settings.TranscriptionLanguage = TranscriptionLanguage;
-        _settings.ShowTranscriptionOverlay = ShowTranscriptionOverlay;
-        _settings.VocabularyId = VocabularyId?.Trim() ?? "";
-        _settings.Hotwords = HotwordsText?.Trim() ?? "";
-
-        _settings.InsightsEnabled = InsightsEnabled;
-        _settings.MentionNames = (MentionNamesText ?? "")
-            .Split(new[] { ',', ';', '\n', '\r', '，', '；' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(s => s.Trim())
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Distinct()
-            .ToList();
-        _settings.InsightContextSeconds = Math.Max(5, Math.Min(300, InsightContextSeconds));
-        _settings.QwenModel = string.IsNullOrWhiteSpace(QwenModel) ? "qwen-turbo" : QwenModel.Trim();
 
         _settings.NotebookLmEnabled = CanEnableNotebookLm && NotebookLmEnabled;
         _settings.NotebookLmNotebookPattern = string.IsNullOrWhiteSpace(NotebookLmNotebookPattern)

@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Text;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -42,15 +41,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly ICloudSyncService _cloudSyncService;
     private readonly ICloudSyncService? _notebookLmSyncService;
     private readonly IServiceProvider _serviceProvider;
-    private readonly ITranscriptionService _transcriptionService;
-    private readonly IInsightService _insightService;
-    private readonly TranscriptionOverlayViewModel _overlayViewModel;
     private readonly AppLogger _appLogger;
-    private TranscriptionOverlayWindow? _overlayWindow;
-
-    private readonly List<TranscriptionSegment> _recentSegments = new();
-    private readonly object _segmentsLock = new();
-    private DateTime _lastMentionInsightTime = DateTime.MinValue;
 
     [ObservableProperty]
     private AppStatus _status = AppStatus.Idle;
@@ -104,15 +95,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
     }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AiToggleText))]
-    [NotifyPropertyChangedFor(nameof(AiStatusText))]
-    private bool _isAiEnabled;
-
-    public string AiFeatureLabel => Resources.AiFeatureLabel;
-    public string AiToggleText => IsAiEnabled ? Resources.TurnOffAi : Resources.TurnOnAi;
-    public string AiStatusText => IsAiEnabled ? Resources.AiFeatureOn : Resources.AiFeatureOff;
 
     public string SettingsButtonText => Resources.Settings;
     public string ExitButtonText => Resources.Exit;
@@ -244,9 +226,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IDateTimeProvider dateTimeProvider,
         ICloudSyncService cloudSyncService,
         IServiceProvider serviceProvider,
-        ITranscriptionService transcriptionService,
-        IInsightService insightService,
-        TranscriptionOverlayViewModel overlayViewModel,
         AppLogger? appLogger = null,
         IAudioDeviceService? audioDeviceService = null,
         NotebookLmSyncService? notebookLmSyncService = null)
@@ -259,9 +238,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _cloudSyncService = cloudSyncService;
         _notebookLmSyncService = notebookLmSyncService;
         _serviceProvider = serviceProvider;
-        _transcriptionService = transcriptionService;
-        _insightService = insightService;
-        _overlayViewModel = overlayViewModel;
         _appLogger = appLogger ?? new AppLogger();
         _audioDeviceService = audioDeviceService ?? serviceProvider.GetService<IAudioDeviceService>();
 
@@ -272,10 +248,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _audioDeviceService.DefaultDeviceChanged += OnAudioDevicesChanged;
         }
         PopulateMicrophonesDirect();
-
-        _isAiEnabled = _settings.TranscriptionEnabled;
-        _overlayViewModel.IsAiActive = _isAiEnabled;
-        _overlayViewModel.ToggleAiRequested += ToggleAi;
 
         _sessionCoordinator.RecordingRequested += OnRecordingRequested;
         _sessionCoordinator.RecordingStopped += OnRecordingStopped;
@@ -292,10 +264,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _notebookLmSyncService.UploadEnqueued += OnNotebookLmUploadEnqueued;
         }
         
-        _recorder.AudioDataAvailable += OnAudioDataAvailable;
         _recorder.MicrophoneWarning += OnMicrophoneWarning;
         _recorder.MicrophoneRestored += OnMicrophoneRestored;
-        _transcriptionService.SegmentTranscribed += OnSegmentTranscribed;
 
         IsOrganizing = _cloudSyncService.IsOrganizing;
         OrganizeStatusText = _cloudSyncService.OrganizeStatusText;
@@ -308,71 +278,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         StartMonitoring();
-    }
-    
-    private void OnAudioDataAvailable(object? sender, AudioDataEventArgs e)
-    {
-        if (_settings.TranscriptionEnabled && _transcriptionService.IsTranscribing)
-        {
-            _transcriptionService.FeedAudioData(e.Buffer, e.Count);
-        }
-    }
-
-    private void OnSegmentTranscribed(object? sender, TranscriptionSegmentEventArgs e)
-    {
-        lock (_segmentsLock)
-        {
-            _recentSegments.Add(e.Segment);
-            if (_recentSegments.Count > 200)
-            {
-                _recentSegments.RemoveRange(0, _recentSegments.Count - 200);
-            }
-        }
-
-        if (!_settings.InsightsEnabled || string.IsNullOrWhiteSpace(_settings.DashScopeApiKey))
-        {
-            return;
-        }
-
-        // Check if user is mentioned in this segment
-        if (IsUserMentioned(e.Segment.Text, _settings.MentionNames))
-        {
-            // Debounce rapid consecutive mentions within 5 seconds
-            var now = DateTime.UtcNow;
-            if ((now - _lastMentionInsightTime).TotalSeconds < 5)
-            {
-                return;
-            }
-            _lastMentionInsightTime = now;
-
-            string context = BuildRecentTranscriptContext(e.Segment.End, _settings.InsightContextSeconds);
-            _ = _insightService.AnalyzeAsync(e.Segment.Text, context, _settings.TranscriptionLanguage);
-        }
-    }
-
-    internal static bool IsUserMentioned(string text, IEnumerable<string>? mentionNames)
-    {
-        return TranscriptionCoordinator.IsUserMentioned(text, mentionNames);
-    }
-
-    private string BuildRecentTranscriptContext(TimeSpan segmentEndTime, int contextSeconds)
-    {
-        lock (_segmentsLock)
-        {
-            TimeSpan cutoff = segmentEndTime - TimeSpan.FromSeconds(Math.Max(10, contextSeconds));
-            var matching = _recentSegments.Where(s => s.End >= cutoff).ToList();
-            if (matching.Count == 0)
-            {
-                matching = _recentSegments.TakeLast(5).ToList();
-            }
-
-            var sb = new System.Text.StringBuilder();
-            foreach (var seg in matching)
-            {
-                sb.AppendLine($"[{seg.Start:hh\\:mm\\:ss}] {seg.Text}");
-            }
-            return sb.ToString();
-        }
     }
 
     [RelayCommand]
@@ -438,77 +343,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         System.Windows.Application.Current.Shutdown();
     }
 
-    [RelayCommand]
-    public void ToggleAi()
-    {
-        SetAiEnabled(!IsAiEnabled);
-    }
-
-    public void SetAiEnabled(bool enabled)
-    {
-        IsAiEnabled = enabled;
-        _settings.TranscriptionEnabled = enabled;
-        App.SaveSettings(_settings);
-
-        _overlayViewModel.IsAiActive = enabled;
-
-        if (Status == AppStatus.Recording)
-        {
-            if (enabled)
-            {
-                if (string.IsNullOrWhiteSpace(_settings.DashScopeApiKey))
-                {
-                    ExecuteOnUIThread(() =>
-                    {
-                        System.Windows.MessageBox.Show(
-                            System.Windows.Application.Current?.MainWindow,
-                            Resources.ApiKeyMissingPrompt,
-                            Resources.Settings,
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Warning);
-                    });
-                    return;
-                }
-
-                _overlayViewModel.Clear();
-                _transcriptionService.StartTranscription();
-
-                if (_settings.ShowTranscriptionOverlay)
-                {
-                    ExecuteOnUIThread(() =>
-                    {
-                        if (_overlayWindow == null)
-                        {
-                            _overlayWindow = _serviceProvider.GetService(typeof(TranscriptionOverlayWindow)) as TranscriptionOverlayWindow;
-                            if (_overlayWindow != null)
-                            {
-                                _overlayWindow.DataContext = _overlayViewModel;
-                            }
-                        }
-                        _overlayViewModel.IsOverlayVisible = true;
-                        _overlayWindow?.Show();
-                    });
-                }
-            }
-            else
-            {
-                _transcriptionService.StopTranscription();
-                ExecuteOnUIThread(() =>
-                {
-                    _overlayViewModel.IsOverlayVisible = false;
-                    _overlayWindow?.Hide();
-                });
-            }
-        }
-    }
-
     public void UpdateLanguage()
     {
-        IsAiEnabled = _settings.TranscriptionEnabled;
-        _overlayViewModel.IsAiActive = IsAiEnabled;
-        OnPropertyChanged(nameof(AiFeatureLabel));
-        OnPropertyChanged(nameof(AiToggleText));
-        OnPropertyChanged(nameof(AiStatusText));
         OnPropertyChanged(nameof(SettingsButtonText));
         OnPropertyChanged(nameof(ExitButtonText));
         OnPropertyChanged(nameof(AppTitle));
@@ -533,75 +369,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _currentAudioFilePath = e.AudioFilePath;
         _recorder.Start(e.AudioFilePath, _settings.OutputFormat);
         _appLogger.Log(LogLevel.Info, $"Recording started: {Path.GetFileName(e.AudioFilePath)}");
-        if (_settings.TranscriptionEnabled)
-        {
-            _overlayViewModel.Clear();
-            _transcriptionService.StartTranscription();
-            
-            if (_settings.ShowTranscriptionOverlay)
-            {
-                ExecuteOnUIThread(() =>
-                {
-                    if (_overlayWindow == null)
-                    {
-                        _overlayWindow = _serviceProvider.GetService(typeof(TranscriptionOverlayWindow)) as TranscriptionOverlayWindow;
-                        if (_overlayWindow != null)
-                        {
-                            _overlayWindow.DataContext = _overlayViewModel;
-                        }
-                    }
-                    _overlayViewModel.IsOverlayVisible = true;
-                    _overlayWindow?.Show();
-                });
-            }
-        }
     }
 
     private void OnRecordingStopped(object? sender, EventArgs e)
     {
         _recorder.Stop();
         _appLogger.Log(LogLevel.Info, $"Recording stopped: {Path.GetFileName(_currentAudioFilePath ?? string.Empty)}");
-        if (_transcriptionService.IsTranscribing || _settings.TranscriptionEnabled)
-        {
-            _transcriptionService.StopTranscription();
-            ExecuteOnUIThread(() =>
-            {
-                _overlayViewModel.IsOverlayVisible = false;
-                _overlayWindow?.Hide();
-            });
-
-            // Save transcript alongside audio recording
-            if (_currentAudioFilePath != null)
-            {
-                var transcript = _transcriptionService.GetFullTranscript();
-                if (transcript.Count > 0)
-                {
-                    string transcriptPath = Path.ChangeExtension(_currentAudioFilePath, ".txt");
-                    try
-                    {
-                        using var writer = new StreamWriter(transcriptPath, false, Encoding.UTF8);
-                        writer.WriteLine("================================================================================");
-                        writer.WriteLine($"Meeting Transcript: {Path.GetFileName(_currentAudioFilePath)}");
-                        writer.WriteLine($"Recorded At: {_dateTimeProvider.Now:yyyy-MM-dd HH:mm:ss}");
-                        writer.WriteLine("================================================================================");
-                        writer.WriteLine();
-                        foreach (var segment in transcript)
-                        {
-                            writer.WriteLine($"[{segment.Start:hh\\:mm\\:ss} - {segment.End:hh\\:mm\\:ss}] {segment.Text}");
-                        }
-                        // Ensure the transcript is enqueued for cloud sync once written, resolving race condition
-                        if (_settings.GoogleDriveEnabled && File.Exists(transcriptPath))
-                        {
-                            _cloudSyncService.EnqueueUpload(transcriptPath);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"Failed to save transcript: {ex.Message}");
-                    }
-                }
-            }
-        }
     }
 
     private void ExecuteOnUIThread(Action action)
@@ -921,11 +694,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _notebookLmSyncService.UploadEnqueued -= OnNotebookLmUploadEnqueued;
         }
 
-        _recorder.AudioDataAvailable -= OnAudioDataAvailable;
         _recorder.MicrophoneWarning -= OnMicrophoneWarning;
         _recorder.MicrophoneRestored -= OnMicrophoneRestored;
-        _transcriptionService.SegmentTranscribed -= OnSegmentTranscribed;
-        _overlayViewModel.ToggleAiRequested -= ToggleAi;
 
         if (_audioDeviceService != null)
         {
@@ -938,10 +708,5 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _deviceRefreshDebounce?.Dispose();
             _deviceRefreshDebounce = null;
         }
-        
-        ExecuteOnUIThread(() =>
-        {
-            _overlayWindow?.Close();
-        });
     }
 }

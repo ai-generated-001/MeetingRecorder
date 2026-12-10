@@ -22,9 +22,6 @@ public class MainViewModelTests
     private readonly Mock<IDateTimeProvider> _dateTimeProviderMock;
     private readonly Mock<ICloudSyncService> _cloudSyncMock;
     private readonly Mock<IServiceProvider> _serviceProviderMock;
-    private readonly Mock<ITranscriptionService> _transcriptionServiceMock;
-    private readonly Mock<IInsightService> _insightServiceMock;
-    private readonly TranscriptionOverlayViewModel _overlayViewModel;
 
     public MainViewModelTests()
     {
@@ -40,9 +37,6 @@ public class MainViewModelTests
         _dateTimeProviderMock = new Mock<IDateTimeProvider>();
         _cloudSyncMock = new Mock<ICloudSyncService>();
         _serviceProviderMock = new Mock<IServiceProvider>();
-        _transcriptionServiceMock = new Mock<ITranscriptionService>();
-        _insightServiceMock = new Mock<IInsightService>();
-        _overlayViewModel = new TranscriptionOverlayViewModel(_transcriptionServiceMock.Object, _insightServiceMock.Object, _settings);
 
         // Set up coordinator dependencies
         _sessionCoordinator = new SessionCoordinator(
@@ -63,10 +57,7 @@ public class MainViewModelTests
             _fileIOServiceMock.Object,
             _dateTimeProviderMock.Object,
             _cloudSyncMock.Object,
-            _serviceProviderMock.Object,
-            _transcriptionServiceMock.Object,
-            _insightServiceMock.Object,
-            _overlayViewModel);
+            _serviceProviderMock.Object);
     }
 
     [Fact]
@@ -209,171 +200,6 @@ public class MainViewModelTests
         vm.ToggleMonitoringCommand.Execute(null);
         vm.Status.Should().Be(AppStatus.Idle);
         vm.ToggleMonitoringText.Should().Be(Resources.StartMonitoring);
-    }
-
-    [Theory]
-    [InlineData("Hey Alex, can you review the slides?", new[] { "Alex" }, true)]
-    [InlineData("alex, what do you think?", new[] { "Alex" }, true)]
-    [InlineData("张伟，请你准备一下明天的会议报告", new[] { "张伟" }, true)]
-    [InlineData("张维，请你准备一下明天的会议报告", new[] { "张伟|张维" }, true)]
-    [InlineData("Hey Alec, can you check this?", new[] { "Alex/Alec" }, true)]
-    [InlineData("We discussed the new product roadmap.", new[] { "Alex", "Bob" }, false)]
-    [InlineData("", new[] { "Alex" }, false)]
-    [InlineData("Hello everyone", null, false)]
-    [InlineData("Hello everyone", new[] { "" }, false)]
-    public void IsUserMentioned_DetectsConfiguredNames(string text, string[]? names, bool expected)
-    {
-        bool result = MainViewModel.IsUserMentioned(text, names);
-        result.Should().Be(expected);
-    }
-
-    [Fact]
-    public void ToggleAiCommand_TogglesAiStateAndSavesSettings()
-    {
-        // Arrange
-        _settings.TranscriptionEnabled = false;
-        using var vm = CreateMainViewModel();
-
-        vm.IsAiEnabled.Should().BeFalse();
-        vm.AiStatusText.Should().Be(Resources.AiFeatureOff);
-        vm.AiToggleText.Should().Be(Resources.TurnOnAi);
-
-        // Act 1: Toggle ON
-        vm.ToggleAiCommand.Execute(null);
-
-        // Assert 1
-        vm.IsAiEnabled.Should().BeTrue();
-        _settings.TranscriptionEnabled.Should().BeTrue();
-        vm.AiStatusText.Should().Be(Resources.AiFeatureOn);
-        vm.AiToggleText.Should().Be(Resources.TurnOffAi);
-        _overlayViewModel.IsAiActive.Should().BeTrue();
-
-        // Act 2: Toggle OFF
-        vm.ToggleAiCommand.Execute(null);
-
-        // Assert 2
-        vm.IsAiEnabled.Should().BeFalse();
-        _settings.TranscriptionEnabled.Should().BeFalse();
-        vm.AiStatusText.Should().Be(Resources.AiFeatureOff);
-        vm.AiToggleText.Should().Be(Resources.TurnOnAi);
-        _overlayViewModel.IsAiActive.Should().BeFalse();
-    }
-
-    [Fact]
-    public void ToggleAiCommand_WhileRecording_TurnsOffTranscription()
-    {
-        // Arrange
-        _settings.TranscriptionEnabled = true;
-        _settings.DashScopeApiKey = "sk-test-key";
-        _monitorMock.SetupGet(m => m.IsMonitoring).Returns(true);
-
-        using var vm = CreateMainViewModel();
-        _sessionCoordinator.Start();
-
-        // Start recording
-        _monitorMock.Raise(m => m.MeetingStarted += null, new MeetingDetectedEventArgs("zoom", "Sprint Review"));
-        vm.Status.Should().Be(AppStatus.Recording);
-        _transcriptionServiceMock.Verify(t => t.StartTranscription(), Times.Once);
-
-        // Act: Turn OFF AI during recording
-        vm.ToggleAiCommand.Execute(null);
-
-        // Assert
-        vm.IsAiEnabled.Should().BeFalse();
-        _transcriptionServiceMock.Verify(t => t.StopTranscription(), Times.Once);
-        _overlayViewModel.IsAiActive.Should().BeFalse();
-    }
-
-    [Fact]
-    public void ToggleAiCommand_WhileRecording_TurnsOnTranscriptionWhenKeyIsPresent()
-    {
-        // Arrange
-        _settings.TranscriptionEnabled = false;
-        _settings.DashScopeApiKey = "sk-test-key";
-        _settings.ShowTranscriptionOverlay = false;
-        _monitorMock.SetupGet(m => m.IsMonitoring).Returns(true);
-
-        using var vm = CreateMainViewModel();
-        _sessionCoordinator.Start();
-
-        // Start recording without AI
-        _monitorMock.Raise(m => m.MeetingStarted += null, new MeetingDetectedEventArgs("zoom", "Sprint Review"));
-        vm.Status.Should().Be(AppStatus.Recording);
-        _transcriptionServiceMock.Verify(t => t.StartTranscription(), Times.Never);
-
-        // Act: Turn ON AI during recording
-        vm.ToggleAiCommand.Execute(null);
-
-        // Assert
-        vm.IsAiEnabled.Should().BeTrue();
-        _transcriptionServiceMock.Verify(t => t.StartTranscription(), Times.Once);
-        _overlayViewModel.IsAiActive.Should().BeTrue();
-    }
-
-    [Fact]
-    public void OverlayViewModel_ToggleAiCommand_TriggersMainViewModelToggle()
-    {
-        // Arrange
-        _settings.TranscriptionEnabled = true;
-        using var vm = CreateMainViewModel();
-        vm.IsAiEnabled.Should().BeTrue();
-
-        // Act: Invoke ToggleAi via OverlayViewModel
-        _overlayViewModel.ToggleAiCommand.Execute(null);
-
-        // Assert
-        vm.IsAiEnabled.Should().BeFalse();
-        _settings.TranscriptionEnabled.Should().BeFalse();
-    }
-
-    [Fact]
-    public void OverlayViewModel_PartialSegmentTranscribed_UpdatesCurrentLiveText()
-    {
-        // Arrange
-        var segment = new TranscriptionSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), "Hello world in progress");
-
-        // Act
-        _transcriptionServiceMock.Raise(t => t.PartialSegmentTranscribed += null, _transcriptionServiceMock.Object, new TranscriptionSegmentEventArgs(segment));
-
-        // Assert
-        _overlayViewModel.CurrentLiveText.Should().Be("Hello world in progress");
-        _overlayViewModel.HasLiveText.Should().BeTrue();
-    }
-
-    [Fact]
-    public void OverlayViewModel_SegmentTranscribed_ClearsLiveTextAndAddsToSegments()
-    {
-        // Arrange
-        var partialSegment = new TranscriptionSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), "Hello");
-        _transcriptionServiceMock.Raise(t => t.PartialSegmentTranscribed += null, _transcriptionServiceMock.Object, new TranscriptionSegmentEventArgs(partialSegment));
-        _overlayViewModel.CurrentLiveText.Should().Be("Hello");
-
-        var finalSegment = new TranscriptionSegment(TimeSpan.Zero, TimeSpan.FromSeconds(2), "Hello everyone.");
-
-        // Act
-        _transcriptionServiceMock.Raise(t => t.SegmentTranscribed += null, _transcriptionServiceMock.Object, new TranscriptionSegmentEventArgs(finalSegment));
-
-        // Assert
-        _overlayViewModel.CurrentLiveText.Should().BeEmpty();
-        _overlayViewModel.HasLiveText.Should().BeFalse();
-        _overlayViewModel.Segments.Should().ContainSingle(s => s.Text == "Hello everyone.");
-    }
-
-    [Fact]
-    public void OverlayViewModel_Clear_ResetsLiveTextAndSegments()
-    {
-        // Arrange
-        var partialSegment = new TranscriptionSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), "Testing live");
-        _transcriptionServiceMock.Raise(t => t.PartialSegmentTranscribed += null, _transcriptionServiceMock.Object, new TranscriptionSegmentEventArgs(partialSegment));
-        _overlayViewModel.HasLiveText.Should().BeTrue();
-
-        // Act
-        _overlayViewModel.Clear();
-
-        // Assert
-        _overlayViewModel.CurrentLiveText.Should().BeEmpty();
-        _overlayViewModel.HasLiveText.Should().BeFalse();
-        _overlayViewModel.Segments.Should().BeEmpty();
     }
 
     [Fact]
