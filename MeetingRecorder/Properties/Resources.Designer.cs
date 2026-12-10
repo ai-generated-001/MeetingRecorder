@@ -321,6 +321,12 @@ namespace MeetingRecorder {
             }
         }
 
+        public static string UploadStatusDisabled {
+            get {
+                return ResourceManager.GetString("UploadStatusDisabled", resourceCulture);
+            }
+        }
+
         public static string UploadToDrive {
             get {
                 return ResourceManager.GetString("UploadToDrive", resourceCulture);

@@ -302,6 +302,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IsOrganizing = _cloudSyncService.IsOrganizing;
         OrganizeStatusText = _cloudSyncService.OrganizeStatusText;
         OrganizeProgressValue = _cloudSyncService.OrganizeProgressValue;
+        UpdateUploadIdleStatuses();
 
         if (DesignerProperties.GetIsInDesignMode(new DependencyObject()))
         {
@@ -332,6 +333,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(SelectedMicrophone));
         OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
         OnPropertyChanged(nameof(IsNotebookLmEnabled));
+        UpdateUploadIdleStatuses();
     }
 
     [RelayCommand(CanExecute = nameof(CanStartMonitoring))]
@@ -398,16 +400,32 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(DriveUploadLabel));
         OnPropertyChanged(nameof(NotebookLmUploadLabel));
         OnPropertyChanged(nameof(IsNotebookLmEnabled));
-        if (DriveUploadStatusCategory == StatusMessageCategory.Idle)
+        UpdateUploadIdleStatuses();
+        RefreshMicrophones();
+        UpdateStatusText();
+    }
+
+    private void UpdateUploadIdleStatuses()
+    {
+        if (!_settings.GoogleDriveEnabled)
+        {
+            DriveUploadStatusCategory = StatusMessageCategory.Idle;
+            DriveUploadStatusText = Resources.UploadStatusDisabled;
+        }
+        else if (DriveUploadStatusCategory == StatusMessageCategory.Idle)
         {
             DriveUploadStatusText = Resources.UploadStatusIdle;
         }
-        if (NotebookLmUploadStatusCategory == StatusMessageCategory.Idle)
+
+        if (!_settings.NotebookLmEnabled)
+        {
+            NotebookLmUploadStatusCategory = StatusMessageCategory.Idle;
+            NotebookLmUploadStatusText = Resources.UploadStatusDisabled;
+        }
+        else if (NotebookLmUploadStatusCategory == StatusMessageCategory.Idle)
         {
             NotebookLmUploadStatusText = Resources.UploadStatusIdle;
         }
-        RefreshMicrophones();
-        UpdateStatusText();
     }
 
     private string? _currentAudioFilePath;

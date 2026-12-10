@@ -59,7 +59,7 @@ The implementation follows an **MVVM + service-layer** design with event-driven 
    - Bridges coordinator, recorder, and cloud sync services.
    - Starts monitoring on app startup (outside design mode).
    - Synchronizes `AvailableMicrophones` in place and binds `SelectedMicrophone` (`SelectedItem`) so device refreshes (e.g. connecting/disconnecting a Bluetooth headset) preserve or update the ComboBox selection reliably without losing selection.
-   - Tracks cloud sync status, Google Drive organise progress, and mic-warning transient messages.
+   - Tracks cloud sync status (showing `Disabled` when Google Drive or Gemini Notebook upload is not enabled, and `Ready` when enabled), Google Drive organise progress, and mic-warning transient messages.
    - Exposes commands: start/stop monitoring, stop recording, open folder/settings/log, exit.
 
 6. **AppLogger / LogViewModel / LogWindow**

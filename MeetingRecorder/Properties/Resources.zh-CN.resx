@@ -206,6 +206,9 @@
   <data name="UploadStatusIdle" xml:space="preserve">
     <value>就绪</value>
   </data>
+  <data name="UploadStatusDisabled" xml:space="preserve">
+    <value>已禁用</value>
+  </data>
   <data name="UploadToDrive" xml:space="preserve">
     <value>上传到 Google Drive</value>
   </data>

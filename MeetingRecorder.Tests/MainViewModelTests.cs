@@ -149,7 +149,7 @@ public class MainViewModelTests
         {
             vm.NotebookLmUploadStatusText.Should().Be(expectedSuccess);
             vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.UploadSuccess);
-            vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusIdle);
+            vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusDisabled);
         }
 
         // Act & Assert: failed
@@ -159,6 +159,69 @@ public class MainViewModelTests
             vm.NotebookLmUploadStatusText.Should().Be(expectedFailure);
             vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.UploadError);
         }
+    }
+
+    [Fact]
+    public void UploadStatuses_WhenDisabled_ShowDisabledInsteadOfReady()
+    {
+        // Arrange
+        _settings.GoogleDriveEnabled = false;
+        _settings.NotebookLmEnabled = false;
+
+        // Act
+        using var vm = CreateMainViewModel();
+
+        // Assert
+        vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusDisabled);
+        vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.Idle);
+        vm.NotebookLmUploadStatusText.Should().Be(Resources.UploadStatusDisabled);
+        vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.Idle);
+    }
+
+    [Fact]
+    public void UploadStatuses_WhenEnabled_ShowReady()
+    {
+        // Arrange
+        _settings.GoogleDriveEnabled = true;
+        _settings.NotebookLmEnabled = true;
+
+        // Act
+        using var vm = CreateMainViewModel();
+
+        // Assert
+        vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusIdle);
+        vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.Idle);
+        vm.NotebookLmUploadStatusText.Should().Be(Resources.UploadStatusIdle);
+        vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.Idle);
+    }
+
+    [Fact]
+    public void UpdateLanguage_UpdatesUploadStatusesBasedOnEnabledFlags()
+    {
+        // Arrange
+        _settings.GoogleDriveEnabled = false;
+        _settings.NotebookLmEnabled = false;
+        using var vm = CreateMainViewModel();
+
+        vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusDisabled);
+        vm.NotebookLmUploadStatusText.Should().Be(Resources.UploadStatusDisabled);
+
+        // Act: enable both and refresh
+        _settings.GoogleDriveEnabled = true;
+        _settings.NotebookLmEnabled = true;
+        vm.UpdateLanguage();
+
+        // Assert
+        vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusIdle);
+        vm.NotebookLmUploadStatusText.Should().Be(Resources.UploadStatusIdle);
+
+        // Act: disable Drive again
+        _settings.GoogleDriveEnabled = false;
+        vm.UpdateLanguage();
+
+        // Assert
+        vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusDisabled);
+        vm.NotebookLmUploadStatusText.Should().Be(Resources.UploadStatusIdle);
     }
 
     [Fact]

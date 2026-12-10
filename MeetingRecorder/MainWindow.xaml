@@ -367,7 +367,7 @@
                                 </Grid>
 
                                 <!-- Gemini Notebook upload status -->
-                                <Grid Visibility="{Binding IsNotebookLmEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto" SharedSizeGroup="UploadLabelColumn"/>
