@@ -21,6 +21,7 @@ public class MainViewModelTests
     private readonly Mock<IFileIOService> _fileIOServiceMock;
     private readonly Mock<IDateTimeProvider> _dateTimeProviderMock;
     private readonly Mock<ICloudSyncService> _cloudSyncMock;
+    private readonly Mock<ICloudSyncService> _notebookLmSyncMock;
     private readonly Mock<IServiceProvider> _serviceProviderMock;
 
     public MainViewModelTests()
@@ -36,6 +37,7 @@ public class MainViewModelTests
         _fileIOServiceMock = new Mock<IFileIOService>();
         _dateTimeProviderMock = new Mock<IDateTimeProvider>();
         _cloudSyncMock = new Mock<ICloudSyncService>();
+        _notebookLmSyncMock = new Mock<ICloudSyncService>();
         _serviceProviderMock = new Mock<IServiceProvider>();
 
         // Set up coordinator dependencies
@@ -57,21 +59,22 @@ public class MainViewModelTests
             _fileIOServiceMock.Object,
             _dateTimeProviderMock.Object,
             _cloudSyncMock.Object,
-            _serviceProviderMock.Object);
+            _serviceProviderMock.Object,
+            notebookLmSyncService: _notebookLmSyncMock.Object);
     }
 
     [Fact]
-    public void Constructor_ExposesUploadToDriveText()
+    public void Constructor_ExposesUploadToCloudText()
     {
         // Act
         using var vm = CreateMainViewModel();
 
         // Assert
-        vm.UploadToDriveText.Should().Be(Resources.UploadToDrive);
+        vm.UploadToCloudText.Should().Be(Resources.UploadToCloud);
     }
 
     [Fact]
-    public void UploadCompleted_EventRaised_UpdatesStatusText()
+    public void DriveUploadCompleted_EventRaised_UpdatesDriveStatusWithoutOverridingSessionStatus()
     {
         // Arrange
         using var vm = CreateMainViewModel();
@@ -90,12 +93,15 @@ public class MainViewModelTests
         // Assert
         if (Application.Current != null)
         {
-            vm.StatusText.Should().Be(expectedStatus);
+            vm.DriveUploadStatusText.Should().Be(expectedStatus);
+            vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.UploadSuccess);
+            vm.StatusText.Should().Be(Resources.StatusDetecting);
+            vm.StatusCategory.Should().Be(StatusMessageCategory.Detecting);
         }
     }
 
     [Fact]
-    public void UploadFailed_EventRaised_UpdatesStatusText()
+    public void DriveUploadFailed_EventRaised_UpdatesDriveStatusWithoutOverridingSessionStatus()
     {
         // Arrange
         using var vm = CreateMainViewModel();
@@ -114,8 +120,79 @@ public class MainViewModelTests
         // Assert
         if (Application.Current != null)
         {
-            vm.StatusText.Should().Be(expectedStatus);
+            vm.DriveUploadStatusText.Should().Be(expectedStatus);
+            vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.UploadError);
+            vm.StatusText.Should().Be(Resources.StatusDetecting);
         }
+    }
+
+    [Fact]
+    public void NotebookLmUploadEvents_UpdateNotebookLmStatusIndependently()
+    {
+        // Arrange
+        using var vm = CreateMainViewModel();
+
+        string filePath = @"C:\recordings\standup.mp3";
+        string expectedSuccess = string.Format(Resources.UploadSucceeded, "standup.mp3");
+        string expectedFailure = string.Format(Resources.UploadFailed, "400 BadRequest");
+
+        if (Application.Current == null)
+        {
+            try { new Application(); } catch { }
+        }
+
+        // Act & Assert: completed
+        _notebookLmSyncMock.Raise(s => s.UploadCompleted += null, _notebookLmSyncMock.Object, filePath);
+        if (Application.Current != null)
+        {
+            vm.NotebookLmUploadStatusText.Should().Be(expectedSuccess);
+            vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.UploadSuccess);
+            vm.DriveUploadStatusText.Should().Be(Resources.UploadStatusIdle);
+        }
+
+        // Act & Assert: failed
+        _notebookLmSyncMock.Raise(s => s.UploadFailed += null, _notebookLmSyncMock.Object, "400 BadRequest");
+        if (Application.Current != null)
+        {
+            vm.NotebookLmUploadStatusText.Should().Be(expectedFailure);
+            vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.UploadError);
+        }
+    }
+
+    [Fact]
+    public void EnqueueManualUpload_WhenNotebookLmEnabled_EnqueuesDriveAndNotebookLm()
+    {
+        // Arrange
+        _settings.NotebookLmEnabled = true;
+        using var vm = CreateMainViewModel();
+        string filePath = @"C:\recordings\meeting.mp3";
+
+        // Act
+        vm.EnqueueManualUpload(filePath);
+
+        // Assert
+        _cloudSyncMock.Verify(s => s.EnqueueUpload(filePath), Times.Once);
+        _notebookLmSyncMock.Verify(s => s.EnqueueUpload(filePath), Times.Once);
+        vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.Uploading);
+        vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.Uploading);
+    }
+
+    [Fact]
+    public void EnqueueManualUpload_WhenNotebookLmDisabled_EnqueuesDriveOnly()
+    {
+        // Arrange
+        _settings.NotebookLmEnabled = false;
+        using var vm = CreateMainViewModel();
+        string filePath = @"C:\recordings\meeting.mp3";
+
+        // Act
+        vm.EnqueueManualUpload(filePath);
+
+        // Assert
+        _cloudSyncMock.Verify(s => s.EnqueueUpload(filePath), Times.Once);
+        _notebookLmSyncMock.Verify(s => s.EnqueueUpload(It.IsAny<string>()), Times.Never);
+        vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.Uploading);
+        vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.Idle);
     }
 
     [Fact]

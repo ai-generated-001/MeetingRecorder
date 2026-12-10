@@ -297,6 +297,30 @@ namespace MeetingRecorder {
             }
         }
 
+        public static string UploadToCloud {
+            get {
+                return ResourceManager.GetString("UploadToCloud", resourceCulture);
+            }
+        }
+
+        public static string DriveUploadLabel {
+            get {
+                return ResourceManager.GetString("DriveUploadLabel", resourceCulture);
+            }
+        }
+
+        public static string NotebookLmUploadLabel {
+            get {
+                return ResourceManager.GetString("NotebookLmUploadLabel", resourceCulture);
+            }
+        }
+
+        public static string UploadStatusIdle {
+            get {
+                return ResourceManager.GetString("UploadStatusIdle", resourceCulture);
+            }
+        }
+
         public static string UploadToDrive {
             get {
                 return ResourceManager.GetString("UploadToDrive", resourceCulture);

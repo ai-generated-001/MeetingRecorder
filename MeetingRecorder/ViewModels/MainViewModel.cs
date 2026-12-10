@@ -66,14 +66,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public bool ShowOrganizeProgress => IsOrganizing || !string.IsNullOrWhiteSpace(OrganizeStatusText);
 
 
-    // Transient override: set by upload callbacks; cleared on the next state change.
-    private string? _uploadStatusText;
-    private StatusMessageCategory _uploadCategory;
+    [ObservableProperty]
+    private string _driveUploadStatusText = Resources.UploadStatusIdle;
+
+    [ObservableProperty]
+    private StatusMessageCategory _driveUploadStatusCategory = StatusMessageCategory.Idle;
+
+    [ObservableProperty]
+    private string _notebookLmUploadStatusText = Resources.UploadStatusIdle;
+
+    [ObservableProperty]
+    private StatusMessageCategory _notebookLmUploadStatusCategory = StatusMessageCategory.Idle;
+
     private string? _micWarningText;
 
     partial void OnStatusChanged(AppStatus value)
     {
-        _uploadStatusText = null;   // clear transient upload message on state change
         _micWarningText = null;
         UpdateStatusText();
         StartMonitoringCommand.NotifyCanExecuteChanged();
@@ -110,7 +118,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string StopRecordingText => Resources.StopRecording;
     public string OpenFolderText => Resources.OpenFolder;
     public string ShowStatusWindowText => Resources.ShowStatusWindow;
-    public string UploadToDriveText => Resources.UploadToDrive;
+    public string UploadToCloudText => Resources.UploadToCloud;
+    public string DriveUploadLabel => Resources.DriveUploadLabel;
+    public string NotebookLmUploadLabel => Resources.NotebookLmUploadLabel;
+    public bool IsNotebookLmEnabled => _settings.NotebookLmEnabled;
 
     public string RememberMicrophoneDeviceLabel => Resources.RememberMicrophoneDeviceLabel;
 
@@ -187,6 +198,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _settings.MicrophoneDeviceId = newVal;
             }
             OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
+        OnPropertyChanged(nameof(IsNotebookLmEnabled));
             App.SaveSettings(_settings);
             _recorder.SwitchMicrophone(newVal);
 
@@ -215,6 +227,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ExecuteOnUIThread(() =>
         {
             OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
+        OnPropertyChanged(nameof(IsNotebookLmEnabled));
         });
     }
 
@@ -228,7 +241,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IServiceProvider serviceProvider,
         AppLogger? appLogger = null,
         IAudioDeviceService? audioDeviceService = null,
-        NotebookLmSyncService? notebookLmSyncService = null)
+        ICloudSyncService? notebookLmSyncService = null)
     {
         _settings = settings;
         _recorder = recorder;
@@ -298,6 +311,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             UpdateLanguage();
         }
         OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
+        OnPropertyChanged(nameof(IsNotebookLmEnabled));
     }
 
     [RelayCommand(CanExecute = nameof(CanStartMonitoring))]
@@ -358,7 +372,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(StopRecordingText));
         OnPropertyChanged(nameof(OpenFolderText));
         OnPropertyChanged(nameof(ShowStatusWindowText));
-        OnPropertyChanged(nameof(UploadToDriveText));
+        OnPropertyChanged(nameof(UploadToCloudText));
+        OnPropertyChanged(nameof(DriveUploadLabel));
+        OnPropertyChanged(nameof(NotebookLmUploadLabel));
+        OnPropertyChanged(nameof(IsNotebookLmEnabled));
+        if (DriveUploadStatusCategory == StatusMessageCategory.Idle)
+        {
+            DriveUploadStatusText = Resources.UploadStatusIdle;
+        }
+        if (NotebookLmUploadStatusCategory == StatusMessageCategory.Idle)
+        {
+            NotebookLmUploadStatusText = Resources.UploadStatusIdle;
+        }
         UpdateStatusText();
     }
 
@@ -414,6 +439,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnUploadEnqueued(object? sender, string filePath)
     {
+        ExecuteOnUIThread(() =>
+        {
+            DriveUploadStatusCategory = StatusMessageCategory.Uploading;
+            DriveUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
+        });
         _appLogger.Log(LogLevel.Info, $"Google Drive: queued {Path.GetFileName(filePath)}");
     }
 
@@ -421,9 +451,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ExecuteOnUIThread(() =>
         {
-            _uploadCategory = StatusMessageCategory.UploadError;
-            _uploadStatusText = string.Format(Resources.UploadFailed, errorMessage);
-            UpdateStatusText();
+            DriveUploadStatusCategory = StatusMessageCategory.UploadError;
+            DriveUploadStatusText = string.Format(Resources.UploadFailed, errorMessage);
         });
         _appLogger.Log(LogLevel.Error, $"Google Drive upload failed: {errorMessage}");
     }
@@ -432,9 +461,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ExecuteOnUIThread(() =>
         {
-            _uploadCategory = StatusMessageCategory.UploadSuccess;
-            _uploadStatusText = string.Format(Resources.UploadSucceeded, Path.GetFileName(filePath));
-            UpdateStatusText();
+            DriveUploadStatusCategory = StatusMessageCategory.UploadSuccess;
+            DriveUploadStatusText = string.Format(Resources.UploadSucceeded, Path.GetFileName(filePath));
         });
         _appLogger.Log(LogLevel.Success, $"Google Drive: uploaded {Path.GetFileName(filePath)}");
     }
@@ -443,16 +471,31 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnNotebookLmUploadEnqueued(object? sender, string filePath)
     {
+        ExecuteOnUIThread(() =>
+        {
+            NotebookLmUploadStatusCategory = StatusMessageCategory.Uploading;
+            NotebookLmUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
+        });
         _appLogger.Log(LogLevel.Info, $"NotebookLM: queued {Path.GetFileName(filePath)}");
     }
 
     private void OnNotebookLmUploadFailed(object? sender, string errorMessage)
     {
+        ExecuteOnUIThread(() =>
+        {
+            NotebookLmUploadStatusCategory = StatusMessageCategory.UploadError;
+            NotebookLmUploadStatusText = string.Format(Resources.UploadFailed, errorMessage);
+        });
         _appLogger.Log(LogLevel.Error, $"NotebookLM upload failed: {errorMessage}");
     }
 
     private void OnNotebookLmUploadCompleted(object? sender, string filePath)
     {
+        ExecuteOnUIThread(() =>
+        {
+            NotebookLmUploadStatusCategory = StatusMessageCategory.UploadSuccess;
+            NotebookLmUploadStatusText = string.Format(Resources.UploadSucceeded, Path.GetFileName(filePath));
+        });
         _appLogger.Log(LogLevel.Success, $"NotebookLM: uploaded {Path.GetFileName(filePath)}");
     }
 
@@ -476,7 +519,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = Resources.UploadToDrive,
+            Title = Resources.UploadToCloud,
             InitialDirectory = Directory.Exists(_settings.OutputDirectory)
                 ? _settings.OutputDirectory
                 : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
@@ -486,11 +529,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.FileName))
         {
-            var filePath = dialog.FileName;
-            _uploadCategory = StatusMessageCategory.Uploading;
-            _uploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
-            UpdateStatusText();
-            _cloudSyncService.EnqueueUpload(filePath);
+            EnqueueManualUpload(dialog.FileName);
+        }
+    }
+
+    internal void EnqueueManualUpload(string filePath)
+    {
+        DriveUploadStatusCategory = StatusMessageCategory.Uploading;
+        DriveUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
+        _cloudSyncService.EnqueueUpload(filePath);
+
+        if (_settings.NotebookLmEnabled && _notebookLmSyncService != null)
+        {
+            NotebookLmUploadStatusCategory = StatusMessageCategory.Uploading;
+            NotebookLmUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
+            _notebookLmSyncService.EnqueueUpload(filePath);
         }
     }
 
@@ -554,6 +607,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             OnPropertyChanged(nameof(SelectedMicrophoneDeviceId));
+        OnPropertyChanged(nameof(IsNotebookLmEnabled));
             if (string.IsNullOrEmpty(_selectedMicrophoneDeviceId) && _recorder.IsRecording)
             {
                 _recorder.SwitchMicrophone("");
@@ -593,13 +647,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateStatusText()
     {
-        if (_uploadStatusText is not null && Status != AppStatus.Recording)
-        {
-            StatusText = _uploadStatusText;
-            StatusCategory = _uploadCategory;
-            return;
-        }
-
         if (Status == AppStatus.Recording)
         {
             StatusText = !string.IsNullOrWhiteSpace(_micWarningText)

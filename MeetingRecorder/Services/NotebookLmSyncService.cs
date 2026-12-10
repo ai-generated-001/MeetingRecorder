@@ -484,8 +484,8 @@ public sealed class NotebookLmSyncService : ICloudSyncService, IDisposable
         CancellationToken cancellationToken)
     {
         // Step 1: Initiate resumable upload session
-        var initUrl = $"{UploadBaseUrl}/{notebookResourceName}/sources:upload?uploadType=resumable&source.displayName={Uri.EscapeDataString(displayName)}";
-        var metadataJson = JsonSerializer.Serialize(new { displayName });
+        var initUrl = $"{UploadBaseUrl}/{notebookResourceName}/sources:upload?uploadType=resumable";
+        var metadataJson = JsonSerializer.Serialize(new { source = new { displayName } });
 
         using var initRequest = new HttpRequestMessage(HttpMethod.Post, initUrl)
         {

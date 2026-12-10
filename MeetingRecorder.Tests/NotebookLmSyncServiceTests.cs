@@ -247,6 +247,11 @@ public class NotebookLmSyncServiceTests : IDisposable
                 req.Headers.GetValues("X-Goog-Upload-Command").Should().Contain("start");
                 req.Headers.GetValues("X-Goog-Upload-Header-Content-Type").Should().Contain("audio/wav");
 
+                var bodyJson = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                using var doc = JsonDocument.Parse(bodyJson);
+                doc.RootElement.TryGetProperty("displayName", out JsonElement _).Should().BeFalse();
+                doc.RootElement.GetProperty("source").GetProperty("displayName").GetString().Should().Be("large.wav");
+
                 var res = new HttpResponseMessage(HttpStatusCode.OK);
                 res.Headers.Add("X-Goog-Upload-URL", "https://notebook.googleapis.com/upload/session/abc123");
                 return res;

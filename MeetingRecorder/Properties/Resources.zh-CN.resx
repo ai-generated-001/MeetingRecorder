@@ -194,6 +194,18 @@
   <data name="UploadedToCloud" xml:space="preserve">
 	<value>已保存并上传至 Drive ✓</value>
   </data>
+  <data name="UploadToCloud" xml:space="preserve">
+    <value>上传到云端</value>
+  </data>
+  <data name="DriveUploadLabel" xml:space="preserve">
+    <value>Google Drive</value>
+  </data>
+  <data name="NotebookLmUploadLabel" xml:space="preserve">
+    <value>NotebookLM</value>
+  </data>
+  <data name="UploadStatusIdle" xml:space="preserve">
+    <value>就绪</value>
+  </data>
   <data name="UploadToDrive" xml:space="preserve">
     <value>上传到 Google Drive</value>
   </data>
