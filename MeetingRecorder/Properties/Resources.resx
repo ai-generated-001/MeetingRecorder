@@ -368,4 +368,7 @@
   <data name="NotebookLmReauthRequired" xml:space="preserve">
     <value>Your current Google session does not include Gemini Notebook permissions. Please click 'Sign In' above to grant access.</value>
   </data>
+  <data name="RetryUpload" xml:space="preserve">
+    <value>Retry</value>
+  </data>
 </root>

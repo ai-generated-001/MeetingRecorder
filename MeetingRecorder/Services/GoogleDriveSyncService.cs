@@ -28,6 +28,9 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
     public event EventHandler<string>? UploadFailed;
 
     /// <inheritdoc />
+    public event EventHandler<UploadFailedEventArgs>? UploadFileFailed;
+
+    /// <inheritdoc />
     public event EventHandler<string>? UploadCompleted;
 
     /// <inheritdoc />
@@ -125,6 +128,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
                     catch (Exception ex)
                     {
                         System.Diagnostics.Debug.WriteLine($"Failed to upload file '{filePath}': {ex}");
+                        UploadFileFailed?.Invoke(this, new UploadFailedEventArgs(filePath, ex.Message));
                         UploadFailed?.Invoke(this, ex.Message);
                     }
                 }

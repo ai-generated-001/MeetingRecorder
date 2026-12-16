@@ -70,13 +70,39 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string _driveUploadStatusText = Resources.UploadStatusIdle;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRetryDriveUpload))]
     private StatusMessageCategory _driveUploadStatusCategory = StatusMessageCategory.Idle;
 
     [ObservableProperty]
     private string _notebookLmUploadStatusText = Resources.UploadStatusIdle;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRetryNotebookLmUpload))]
     private StatusMessageCategory _notebookLmUploadStatusCategory = StatusMessageCategory.Idle;
+
+    private readonly Queue<string> _pendingDriveFiles = new();
+    private readonly List<string> _failedDriveFiles = new();
+    private bool _driveFileFailureHandled;
+
+    private readonly Queue<string> _pendingNotebookLmFiles = new();
+    private readonly List<string> _failedNotebookLmFiles = new();
+    private bool _notebookLmFileFailureHandled;
+
+    public bool CanRetryDriveUpload =>
+        DriveUploadStatusCategory == StatusMessageCategory.UploadError && _failedDriveFiles.Count > 0;
+
+    public bool CanRetryNotebookLmUpload =>
+        NotebookLmUploadStatusCategory == StatusMessageCategory.UploadError && _failedNotebookLmFiles.Count > 0;
+
+    partial void OnDriveUploadStatusCategoryChanged(StatusMessageCategory value)
+    {
+        RetryDriveUploadCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnNotebookLmUploadStatusCategoryChanged(StatusMessageCategory value)
+    {
+        RetryNotebookLmUploadCommand.NotifyCanExecuteChanged();
+    }
 
     private string? _micWarningText;
 
@@ -119,6 +145,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string OpenFolderText => Resources.OpenFolder;
     public string ShowStatusWindowText => Resources.ShowStatusWindow;
     public string UploadToCloudText => Resources.UploadToCloud;
+    public string RetryUploadText => Resources.RetryUpload;
     public string DriveUploadLabel => Resources.DriveUploadLabel;
     public string NotebookLmUploadLabel => Resources.NotebookLmUploadLabel;
     public bool IsNotebookLmEnabled => _settings.NotebookLmEnabled;
@@ -285,6 +312,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _sessionCoordinator.RecordingStopped += OnRecordingStopped;
         _sessionCoordinator.StateChanged += OnStateChanged;
         _cloudSyncService.UploadFailed += OnUploadFailed;
+        _cloudSyncService.UploadFileFailed += OnUploadFileFailed;
         _cloudSyncService.UploadCompleted += OnUploadCompleted;
         _cloudSyncService.UploadEnqueued += OnUploadEnqueued;
         _cloudSyncService.OrganizeProgressChanged += OnOrganizeProgressChanged;
@@ -292,6 +320,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_notebookLmSyncService != null)
         {
             _notebookLmSyncService.UploadFailed += OnNotebookLmUploadFailed;
+            _notebookLmSyncService.UploadFileFailed += OnNotebookLmUploadFileFailed;
             _notebookLmSyncService.UploadCompleted += OnNotebookLmUploadCompleted;
             _notebookLmSyncService.UploadEnqueued += OnNotebookLmUploadEnqueued;
         }
@@ -397,6 +426,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(OpenFolderText));
         OnPropertyChanged(nameof(ShowStatusWindowText));
         OnPropertyChanged(nameof(UploadToCloudText));
+        OnPropertyChanged(nameof(RetryUploadText));
         OnPropertyChanged(nameof(DriveUploadLabel));
         OnPropertyChanged(nameof(NotebookLmUploadLabel));
         OnPropertyChanged(nameof(IsNotebookLmEnabled));
@@ -482,30 +512,91 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ExecuteOnUIThread(() =>
         {
+            if (!string.IsNullOrWhiteSpace(filePath))
+            {
+                _pendingDriveFiles.Enqueue(filePath);
+                RemoveFailedFile(_failedDriveFiles, filePath);
+                OnPropertyChanged(nameof(CanRetryDriveUpload));
+                RetryDriveUploadCommand.NotifyCanExecuteChanged();
+            }
             DriveUploadStatusCategory = StatusMessageCategory.Uploading;
             DriveUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
         });
         _appLogger.Log(LogLevel.Info, $"Google Drive: queued {Path.GetFileName(filePath)}");
     }
 
-    private void OnUploadFailed(object? sender, string errorMessage)
+    private void OnUploadFileFailed(object? sender, UploadFailedEventArgs e)
     {
         ExecuteOnUIThread(() =>
         {
+            _driveFileFailureHandled = true;
+            RemoveFromQueue(_pendingDriveFiles, e.FilePath);
+            AddFailedFile(_failedDriveFiles, e.FilePath);
+            DriveUploadStatusCategory = StatusMessageCategory.UploadError;
+            DriveUploadStatusText = string.Format(Resources.UploadFailed, e.ErrorMessage);
+            OnPropertyChanged(nameof(CanRetryDriveUpload));
+            RetryDriveUploadCommand.NotifyCanExecuteChanged();
+        });
+        _appLogger.Log(LogLevel.Error, $"Google Drive upload failed: {e.ErrorMessage}");
+    }
+
+    private void OnUploadFailed(object? sender, string errorMessage)
+    {
+        bool alreadyLogged = false;
+        ExecuteOnUIThread(() =>
+        {
+            if (_driveFileFailureHandled)
+            {
+                _driveFileFailureHandled = false;
+                alreadyLogged = true;
+                return;
+            }
+
+            if (_pendingDriveFiles.Count > 0)
+            {
+                AddFailedFile(_failedDriveFiles, _pendingDriveFiles.Dequeue());
+            }
             DriveUploadStatusCategory = StatusMessageCategory.UploadError;
             DriveUploadStatusText = string.Format(Resources.UploadFailed, errorMessage);
+            OnPropertyChanged(nameof(CanRetryDriveUpload));
+            RetryDriveUploadCommand.NotifyCanExecuteChanged();
         });
-        _appLogger.Log(LogLevel.Error, $"Google Drive upload failed: {errorMessage}");
+        if (!alreadyLogged)
+        {
+            _appLogger.Log(LogLevel.Error, $"Google Drive upload failed: {errorMessage}");
+        }
     }
 
     private void OnUploadCompleted(object? sender, string filePath)
     {
         ExecuteOnUIThread(() =>
         {
+            RemoveFromQueue(_pendingDriveFiles, filePath);
+            RemoveFailedFile(_failedDriveFiles, filePath);
             DriveUploadStatusCategory = StatusMessageCategory.UploadSuccess;
             DriveUploadStatusText = string.Format(Resources.UploadSucceeded, Path.GetFileName(filePath));
+            OnPropertyChanged(nameof(CanRetryDriveUpload));
+            RetryDriveUploadCommand.NotifyCanExecuteChanged();
         });
         _appLogger.Log(LogLevel.Success, $"Google Drive: uploaded {Path.GetFileName(filePath)}");
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRetryDriveUpload))]
+    private void RetryDriveUpload()
+    {
+        if (_failedDriveFiles.Count == 0) return;
+
+        var filesToRetry = _failedDriveFiles.ToList();
+        _failedDriveFiles.Clear();
+        OnPropertyChanged(nameof(CanRetryDriveUpload));
+        RetryDriveUploadCommand.NotifyCanExecuteChanged();
+
+        foreach (var filePath in filesToRetry)
+        {
+            DriveUploadStatusCategory = StatusMessageCategory.Uploading;
+            DriveUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
+            _cloudSyncService.EnqueueUpload(filePath);
+        }
     }
 
     // ── Gemini Notebook upload log handlers ──────────────────────────────────
@@ -514,30 +605,122 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ExecuteOnUIThread(() =>
         {
+            if (!string.IsNullOrWhiteSpace(filePath))
+            {
+                _pendingNotebookLmFiles.Enqueue(filePath);
+                RemoveFailedFile(_failedNotebookLmFiles, filePath);
+                OnPropertyChanged(nameof(CanRetryNotebookLmUpload));
+                RetryNotebookLmUploadCommand.NotifyCanExecuteChanged();
+            }
             NotebookLmUploadStatusCategory = StatusMessageCategory.Uploading;
             NotebookLmUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
         });
         _appLogger.Log(LogLevel.Info, $"Gemini Notebook: queued {Path.GetFileName(filePath)}");
     }
 
-    private void OnNotebookLmUploadFailed(object? sender, string errorMessage)
+    private void OnNotebookLmUploadFileFailed(object? sender, UploadFailedEventArgs e)
     {
         ExecuteOnUIThread(() =>
         {
+            _notebookLmFileFailureHandled = true;
+            RemoveFromQueue(_pendingNotebookLmFiles, e.FilePath);
+            AddFailedFile(_failedNotebookLmFiles, e.FilePath);
+            NotebookLmUploadStatusCategory = StatusMessageCategory.UploadError;
+            NotebookLmUploadStatusText = string.Format(Resources.UploadFailed, e.ErrorMessage);
+            OnPropertyChanged(nameof(CanRetryNotebookLmUpload));
+            RetryNotebookLmUploadCommand.NotifyCanExecuteChanged();
+        });
+        _appLogger.Log(LogLevel.Error, $"Gemini Notebook upload failed: {e.ErrorMessage}");
+    }
+
+    private void OnNotebookLmUploadFailed(object? sender, string errorMessage)
+    {
+        bool alreadyLogged = false;
+        ExecuteOnUIThread(() =>
+        {
+            if (_notebookLmFileFailureHandled)
+            {
+                _notebookLmFileFailureHandled = false;
+                alreadyLogged = true;
+                return;
+            }
+
+            if (_pendingNotebookLmFiles.Count > 0)
+            {
+                AddFailedFile(_failedNotebookLmFiles, _pendingNotebookLmFiles.Dequeue());
+            }
             NotebookLmUploadStatusCategory = StatusMessageCategory.UploadError;
             NotebookLmUploadStatusText = string.Format(Resources.UploadFailed, errorMessage);
+            OnPropertyChanged(nameof(CanRetryNotebookLmUpload));
+            RetryNotebookLmUploadCommand.NotifyCanExecuteChanged();
         });
-        _appLogger.Log(LogLevel.Error, $"Gemini Notebook upload failed: {errorMessage}");
+        if (!alreadyLogged)
+        {
+            _appLogger.Log(LogLevel.Error, $"Gemini Notebook upload failed: {errorMessage}");
+        }
     }
 
     private void OnNotebookLmUploadCompleted(object? sender, string filePath)
     {
         ExecuteOnUIThread(() =>
         {
+            RemoveFromQueue(_pendingNotebookLmFiles, filePath);
+            RemoveFailedFile(_failedNotebookLmFiles, filePath);
             NotebookLmUploadStatusCategory = StatusMessageCategory.UploadSuccess;
             NotebookLmUploadStatusText = string.Format(Resources.UploadSucceeded, Path.GetFileName(filePath));
+            OnPropertyChanged(nameof(CanRetryNotebookLmUpload));
+            RetryNotebookLmUploadCommand.NotifyCanExecuteChanged();
         });
         _appLogger.Log(LogLevel.Success, $"Gemini Notebook: uploaded {Path.GetFileName(filePath)}");
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRetryNotebookLmUpload))]
+    private void RetryNotebookLmUpload()
+    {
+        if (_notebookLmSyncService == null || _failedNotebookLmFiles.Count == 0) return;
+
+        var filesToRetry = _failedNotebookLmFiles.ToList();
+        _failedNotebookLmFiles.Clear();
+        OnPropertyChanged(nameof(CanRetryNotebookLmUpload));
+        RetryNotebookLmUploadCommand.NotifyCanExecuteChanged();
+
+        foreach (var filePath in filesToRetry)
+        {
+            NotebookLmUploadStatusCategory = StatusMessageCategory.Uploading;
+            NotebookLmUploadStatusText = string.Format(Resources.UploadingFile, Path.GetFileName(filePath));
+            _notebookLmSyncService.EnqueueUpload(filePath);
+        }
+    }
+
+    private static void RemoveFromQueue(Queue<string> queue, string filePath)
+    {
+        if (queue.Count == 0) return;
+        int count = queue.Count;
+        bool removed = false;
+        for (int i = 0; i < count; i++)
+        {
+            var item = queue.Dequeue();
+            if (!removed && string.Equals(item, filePath, StringComparison.OrdinalIgnoreCase))
+            {
+                removed = true;
+                continue;
+            }
+            queue.Enqueue(item);
+        }
+    }
+
+    private static void AddFailedFile(List<string> failedFiles, string filePath)
+    {
+        if (!string.IsNullOrWhiteSpace(filePath) &&
+            !failedFiles.Any(f => string.Equals(f, filePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            failedFiles.Add(filePath);
+        }
+    }
+
+    private static void RemoveFailedFile(List<string> failedFiles, string filePath)
+    {
+        failedFiles.RemoveAll(f => string.Equals(f, filePath, StringComparison.OrdinalIgnoreCase));
     }
 
     private void OnStateChanged(object? sender, SessionStateChangedEventArgs e)
@@ -836,6 +1019,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _sessionCoordinator.RecordingStopped -= OnRecordingStopped;
         _sessionCoordinator.StateChanged -= OnStateChanged;
         _cloudSyncService.UploadFailed -= OnUploadFailed;
+        _cloudSyncService.UploadFileFailed -= OnUploadFileFailed;
         _cloudSyncService.UploadCompleted -= OnUploadCompleted;
         _cloudSyncService.UploadEnqueued -= OnUploadEnqueued;
         _cloudSyncService.OrganizeProgressChanged -= OnOrganizeProgressChanged;
@@ -843,6 +1027,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_notebookLmSyncService != null)
         {
             _notebookLmSyncService.UploadFailed -= OnNotebookLmUploadFailed;
+            _notebookLmSyncService.UploadFileFailed -= OnNotebookLmUploadFileFailed;
             _notebookLmSyncService.UploadCompleted -= OnNotebookLmUploadCompleted;
             _notebookLmSyncService.UploadEnqueued -= OnNotebookLmUploadEnqueued;
         }

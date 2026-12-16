@@ -39,6 +39,7 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
     private bool _disposed;
 
     public event EventHandler<string>? UploadFailed;
+    public event EventHandler<UploadFailedEventArgs>? UploadFileFailed;
     public event EventHandler<string>? UploadCompleted;
     public event EventHandler<string>? UploadEnqueued;
 
@@ -211,6 +212,7 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
                     catch (Exception ex)
                     {
                         Debug.WriteLine($"[NotebookLmSyncService] Upload failed for '{filePath}': {ex.Message}");
+                        UploadFileFailed?.Invoke(this, new UploadFailedEventArgs(filePath, ex.Message));
                         UploadFailed?.Invoke(this, ex.Message);
                     }
                 }

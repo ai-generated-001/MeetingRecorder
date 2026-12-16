@@ -18,6 +18,18 @@ public class OrganizeProgressEventArgs : EventArgs
     }
 }
 
+public class UploadFailedEventArgs : EventArgs
+{
+    public string FilePath { get; }
+    public string ErrorMessage { get; }
+
+    public UploadFailedEventArgs(string filePath, string errorMessage)
+    {
+        FilePath = filePath;
+        ErrorMessage = errorMessage;
+    }
+}
+
 public interface INotebookLmSyncService : ICloudSyncService
 {
 }
@@ -38,6 +50,12 @@ public interface ICloudSyncService
     /// The event argument is a short, user-readable error message.
     /// </summary>
     event EventHandler<string>? UploadFailed;
+
+    /// <summary>
+    /// Raised on the thread-pool when a file permanently fails to upload,
+    /// including both the file path and the error message.
+    /// </summary>
+    event EventHandler<UploadFailedEventArgs>? UploadFileFailed;
 
     /// <summary>
     /// Raised on the thread-pool when a file is successfully uploaded.

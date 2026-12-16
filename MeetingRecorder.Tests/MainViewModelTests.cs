@@ -369,4 +369,79 @@ public class MainViewModelTests
         // Assert
         vm.StatusText.Should().Be(Resources.Recording);
     }
+
+    [Fact]
+    public void DriveUploadFileFailed_EnablesRetryAndReEnqueuesFailedFilesInOrder()
+    {
+        // Arrange
+        using var vm = CreateMainViewModel();
+        string file1 = @"C:\recordings\meeting1.mp3";
+        string file2 = @"C:\recordings\meeting2.mp3";
+
+        vm.CanRetryDriveUpload.Should().BeFalse();
+
+        _cloudSyncMock.Raise(s => s.UploadEnqueued += null, _cloudSyncMock.Object, file1);
+        _cloudSyncMock.Raise(s => s.UploadEnqueued += null, _cloudSyncMock.Object, file2);
+        _cloudSyncMock.Raise(s => s.UploadFileFailed += null, _cloudSyncMock.Object, new UploadFailedEventArgs(file1, "Timeout"));
+        _cloudSyncMock.Raise(s => s.UploadFileFailed += null, _cloudSyncMock.Object, new UploadFailedEventArgs(file2, "503"));
+
+        vm.CanRetryDriveUpload.Should().BeTrue();
+        vm.RetryDriveUploadCommand.CanExecute(null).Should().BeTrue();
+
+        var enqueuedOrder = new List<string>();
+        _cloudSyncMock.Setup(s => s.EnqueueUpload(It.IsAny<string>()))
+            .Callback<string>(p => enqueuedOrder.Add(p));
+
+        // Act
+        vm.RetryDriveUploadCommand.Execute(null);
+
+        // Assert
+        enqueuedOrder.Should().Equal(file1, file2);
+        vm.CanRetryDriveUpload.Should().BeFalse();
+        vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.Uploading);
+    }
+
+    [Fact]
+    public void NotebookLmUploadFileFailed_EnablesRetryAndReEnqueuesFailedFile()
+    {
+        // Arrange
+        using var vm = CreateMainViewModel();
+        string filePath = @"C:\recordings\standup.mp3";
+
+        vm.CanRetryNotebookLmUpload.Should().BeFalse();
+
+        _notebookLmSyncMock.Raise(s => s.UploadEnqueued += null, _notebookLmSyncMock.Object, filePath);
+        _notebookLmSyncMock.Raise(s => s.UploadFileFailed += null, _notebookLmSyncMock.Object, new UploadFailedEventArgs(filePath, "400 BadRequest"));
+
+        vm.CanRetryNotebookLmUpload.Should().BeTrue();
+        vm.CanRetryDriveUpload.Should().BeFalse();
+
+        // Act
+        vm.RetryNotebookLmUploadCommand.Execute(null);
+
+        // Assert
+        _notebookLmSyncMock.Verify(s => s.EnqueueUpload(filePath), Times.Once);
+        _cloudSyncMock.Verify(s => s.EnqueueUpload(It.IsAny<string>()), Times.Never);
+        vm.CanRetryNotebookLmUpload.Should().BeFalse();
+        vm.NotebookLmUploadStatusCategory.Should().Be(StatusMessageCategory.Uploading);
+    }
+
+    [Fact]
+    public void DriveUploadCompleted_AfterFailure_ClearsFailedFileAndHidesRetry()
+    {
+        // Arrange
+        using var vm = CreateMainViewModel();
+        string filePath = @"C:\recordings\meeting1.mp3";
+
+        _cloudSyncMock.Raise(s => s.UploadEnqueued += null, _cloudSyncMock.Object, filePath);
+        _cloudSyncMock.Raise(s => s.UploadFileFailed += null, _cloudSyncMock.Object, new UploadFailedEventArgs(filePath, "Network error"));
+        vm.CanRetryDriveUpload.Should().BeTrue();
+
+        // Act
+        _cloudSyncMock.Raise(s => s.UploadCompleted += null, _cloudSyncMock.Object, filePath);
+
+        // Assert
+        vm.CanRetryDriveUpload.Should().BeFalse();
+        vm.DriveUploadStatusCategory.Should().Be(StatusMessageCategory.UploadSuccess);
+    }
 }

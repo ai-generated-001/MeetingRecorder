@@ -368,4 +368,7 @@
   <data name="NotebookLmReauthRequired" xml:space="preserve">
     <value>当前 Google 登录会话未包含 Gemini Notebook 权限，请点击上方的“登录”重新授权。</value>
   </data>
+  <data name="RetryUpload" xml:space="preserve">
+    <value>重试</value>
+  </data>
 </root>

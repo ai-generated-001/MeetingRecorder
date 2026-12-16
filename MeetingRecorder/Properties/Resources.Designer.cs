@@ -644,5 +644,11 @@ namespace MeetingRecorder {
                 return ResourceManager.GetString("NotebookLmReauthRequired", resourceCulture);
             }
         }
+
+        public static string RetryUpload {
+            get {
+                return ResourceManager.GetString("RetryUpload", resourceCulture);
+            }
+        }
     }
 }
