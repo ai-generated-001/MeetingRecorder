@@ -66,58 +66,82 @@ public class WasapiRecorder : IAudioRecorder
         var mixFormat = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
         _mixFormat = mixFormat;
 
-        _loopbackCapture = new WasapiLoopbackCapture();
-        lock (_micLock)
+        try
         {
-            _micCapture = CreateMicCapture(_activeMicrophoneDeviceId ?? _settings?.MicrophoneDeviceId);
-        }
-
-        Debug.WriteLine($"[WasapiRecorder] Loopback format: {_loopbackCapture.WaveFormat.SampleRate}Hz, {_loopbackCapture.WaveFormat.Channels}ch, {_loopbackCapture.WaveFormat.BitsPerSample}bit");
-        Debug.WriteLine($"[WasapiRecorder] Mic format: {_micCapture.WaveFormat.SampleRate}Hz, {_micCapture.WaveFormat.Channels}ch, {_micCapture.WaveFormat.BitsPerSample}bit");
-
-        _loopbackBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
-        _micBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
-
-        _loopbackCapture.DataAvailable += (s, e) =>
-        {
-            if (e.BytesRecorded > 0)
+            _loopbackCapture = new WasapiLoopbackCapture();
+            lock (_micLock)
             {
-                var resampled = Resample(e.Buffer, e.BytesRecorded, _loopbackCapture.WaveFormat, mixFormat);
-                if (resampled.Length > 0)
-                {
-                    _loopbackBuffer.AddSamples(resampled, 0, resampled.Length);
-                }
+                _micCapture = CreateMicCapture(_activeMicrophoneDeviceId ?? _settings?.MicrophoneDeviceId);
             }
-        };
 
-        AttachMicCaptureHandlers(_micCapture, mixFormat);
+            Debug.WriteLine($"[WasapiRecorder] Loopback format: {_loopbackCapture.WaveFormat.SampleRate}Hz, {_loopbackCapture.WaveFormat.Channels}ch, {_loopbackCapture.WaveFormat.BitsPerSample}bit");
+            Debug.WriteLine($"[WasapiRecorder] Mic format: {_micCapture.WaveFormat.SampleRate}Hz, {_micCapture.WaveFormat.Channels}ch, {_micCapture.WaveFormat.BitsPerSample}bit");
 
-        _mixer = new MixingSampleProvider(new[] { _loopbackBuffer.ToSampleProvider(), _micBuffer.ToSampleProvider() });
+            _loopbackBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
+            _micBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
 
-        var pcmFormat = new WaveFormat(44100, 16, 2);
-        if (_outputFormat == OutputFormat.Mp3)
-        {
-            // LameMP3FileWriter needs PCM 16-bit input; we convert from float in RecordLoop
-            _mp3Writer = new LameMP3FileWriter(_currentFilePath, pcmFormat, LAMEPreset.STANDARD);
+            _loopbackCapture.DataAvailable += (s, e) =>
+            {
+                if (e.BytesRecorded > 0)
+                {
+                    var resampled = Resample(e.Buffer, e.BytesRecorded, _loopbackCapture.WaveFormat, mixFormat);
+                    if (resampled.Length > 0)
+                    {
+                        _loopbackBuffer.AddSamples(resampled, 0, resampled.Length);
+                    }
+                }
+            };
+
+            AttachMicCaptureHandlers(_micCapture, mixFormat);
+
+            _mixer = new MixingSampleProvider(new[] { _loopbackBuffer.ToSampleProvider(), _micBuffer.ToSampleProvider() });
+
+            var pcmFormat = new WaveFormat(44100, 16, 2);
+            if (_outputFormat == OutputFormat.Mp3)
+            {
+                // LameMP3FileWriter needs PCM 16-bit input; we convert from float in RecordLoop
+                _mp3Writer = new LameMP3FileWriter(_currentFilePath, pcmFormat, LAMEPreset.STANDARD);
+            }
+            else
+            {
+                _waveWriter = new WaveFileWriter(_currentFilePath, mixFormat);
+            }
+
+            _isRecording = true;
+            _recordingStartTime = DateTime.UtcNow;
+            _lastMicAudioTime = DateTime.UtcNow;
+            _hasReportedMicSilence = false;
+            _cts = new CancellationTokenSource();
+
+            _loopbackCapture.StartRecording();
+            lock (_micLock)
+            {
+                _micCapture.StartRecording();
+            }
+
+            _recordingTask = Task.Run(() => RecordLoop(_cts.Token));
         }
-        else
+        catch
         {
-            _waveWriter = new WaveFileWriter(_currentFilePath, mixFormat);
-        }
+            _isRecording = false;
+            _cts?.Cancel();
+            _cts?.Dispose();
+            _cts = null;
 
-        _isRecording = true;
-        _recordingStartTime = DateTime.UtcNow;
-        _lastMicAudioTime = DateTime.UtcNow;
-        _hasReportedMicSilence = false;
-        _cts = new CancellationTokenSource();
-        
-        _loopbackCapture.StartRecording();
-        lock (_micLock)
-        {
-            _micCapture.StartRecording();
-        }
+            _waveWriter?.Dispose();
+            _waveWriter = null;
+            _mp3Writer?.Dispose();
+            _mp3Writer = null;
 
-        _recordingTask = Task.Run(() => RecordLoop(_cts.Token));
+            _loopbackCapture?.Dispose();
+            _loopbackCapture = null;
+            lock (_micLock)
+            {
+                _micCapture?.Dispose();
+                _micCapture = null;
+            }
+            throw;
+        }
     }
 
     private void AttachMicCaptureHandlers(WasapiCapture capture, WaveFormat mixFormat)
@@ -171,15 +195,17 @@ public class WasapiRecorder : IAudioRecorder
 
         lock (_micLock)
         {
+            WasapiCapture? newMic = null;
             try
             {
                 var oldMic = _micCapture;
-                var newMic = CreateMicCapture(deviceId);
+                newMic = CreateMicCapture(deviceId);
 
                 AttachMicCaptureHandlers(newMic, _mixFormat);
                 newMic.StartRecording();
 
                 _micCapture = newMic;
+                newMic = null;
 
                 if (oldMic != null)
                 {
@@ -201,6 +227,7 @@ public class WasapiRecorder : IAudioRecorder
             }
             catch (Exception ex)
             {
+                newMic?.Dispose();
                 Debug.WriteLine($"[WasapiRecorder] Failed to switch microphone: {ex.Message}");
                 return false;
             }
@@ -448,6 +475,7 @@ public class WasapiRecorder : IAudioRecorder
         _mp3Writer = null;
 
         _loopbackCapture?.Dispose();
+        _loopbackCapture = null;
         lock (_micLock)
         {
             _micCapture?.Dispose();
@@ -455,6 +483,7 @@ public class WasapiRecorder : IAudioRecorder
         }
         
         _cts?.Dispose();
+        _cts = null;
     }
 
     public void Dispose()

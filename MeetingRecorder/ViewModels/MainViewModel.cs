@@ -346,7 +346,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OpenFolder()
     {
         _fileIOService.EnsureDirectory(_settings.OutputDirectory);
-        Process.Start("explorer.exe", _settings.OutputDirectory);
+        Process.Start("explorer.exe", _settings.OutputDirectory)?.Dispose();
     }
 
     [RelayCommand]

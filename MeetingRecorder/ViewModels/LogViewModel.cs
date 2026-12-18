@@ -20,14 +20,5 @@ public sealed class LogViewModel
     public LogViewModel(AppLogger appLogger)
     {
         _appLogger = appLogger;
-        // Update the count label whenever entries change
-        _appLogger.Entries.CollectionChanged += (_, _) =>
-        {
-            // The TextBlock binding will re-evaluate via CollectionChanged on the label.
-            // Since EntryCountText is a plain property we raise it manually here.
-            // LogViewModel doesn't inherit ObservableObject, so we use a workaround:
-            // the TextBlock in XAML binds directly so it won't auto-update — but
-            // this is acceptable (count label is informational, not critical).
-        };
     }
 }

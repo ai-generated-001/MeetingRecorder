@@ -76,6 +76,7 @@ public partial class UpdateViewModel : ObservableObject
         DownloadProgress = 0;
         DownloadStatusText = string.Format(Resources.DownloadingUpdate, 0);
 
+        _cts?.Dispose();
         _cts = new CancellationTokenSource();
 
         try
@@ -106,6 +107,8 @@ public partial class UpdateViewModel : ObservableObject
         }
         finally
         {
+            _cts?.Dispose();
+            _cts = null;
             UpdateNowCommand.NotifyCanExecuteChanged();
             SkipVersionCommand.NotifyCanExecuteChanged();
             LaterCommand.NotifyCanExecuteChanged();
@@ -142,7 +145,11 @@ public partial class UpdateViewModel : ObservableObject
 
     public void CancelDownload()
     {
-        _cts?.Cancel();
+        try
+        {
+            _cts?.Cancel();
+        }
+        catch (ObjectDisposedException) { }
         ResetState();
         UpdateNowCommand.NotifyCanExecuteChanged();
         SkipVersionCommand.NotifyCanExecuteChanged();

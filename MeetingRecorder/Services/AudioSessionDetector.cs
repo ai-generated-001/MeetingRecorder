@@ -285,18 +285,39 @@ public class AudioSessionDetector : IAudioSessionMonitor
                                         (matchedName.Equals("ms-teams_modulehost", StringComparison.OrdinalIgnoreCase) || 
                                          matchedName.Equals("ms-teams", StringComparison.OrdinalIgnoreCase)))
                                     {
+                                        Process[]? teamsProcesses = null;
                                         try
                                         {
-                                            var mainTeams = Process.GetProcessesByName("ms-teams")
-                                                .FirstOrDefault(p => !string.IsNullOrWhiteSpace(p.MainWindowTitle));
-                                            if (mainTeams != null)
+                                            teamsProcesses = Process.GetProcessesByName("ms-teams");
+                                            foreach (var p in teamsProcesses)
                                             {
-                                                windowTitle = mainTeams.MainWindowTitle;
+                                                try
+                                                {
+                                                    if (!string.IsNullOrWhiteSpace(p.MainWindowTitle))
+                                                    {
+                                                        windowTitle = p.MainWindowTitle;
+                                                        break;
+                                                    }
+                                                }
+                                                catch
+                                                {
+                                                    // Ignore process access errors
+                                                }
                                             }
                                         }
                                         catch
                                         {
                                             // Ignore process access errors
+                                        }
+                                        finally
+                                        {
+                                            if (teamsProcesses != null)
+                                            {
+                                                foreach (var p in teamsProcesses)
+                                                {
+                                                    p.Dispose();
+                                                }
+                                            }
                                         }
                                     }
 

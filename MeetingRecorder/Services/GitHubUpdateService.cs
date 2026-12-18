@@ -40,7 +40,7 @@ public class GitHubUpdateService : IUpdateService
         try
         {
             const string url = "https://api.github.com/repos/ai-generated-001/MeetingRecorder/releases/latest";
-            var response = await _httpClient.GetAsync(url, cancellationToken);
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 Debug.WriteLine($"GitHub releases API returned: {response.StatusCode}");
@@ -196,7 +196,7 @@ exit
                 startInfo.Verb = "runas";
             }
 
-            Process.Start(startInfo);
+            Process.Start(startInfo)?.Dispose();
 
             // 6. Terminate app
             System.Windows.Application.Current.Dispatcher.Invoke(() =>
