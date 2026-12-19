@@ -28,15 +28,25 @@ public class WasapiRecorder : IAudioRecorder
     private BufferedWaveProvider? _micBuffer;
     private MixingSampleProvider? _mixer;
     
-    private bool _isRecording;
+    private readonly object _stateLock = new();
+    private readonly object _micLock = new();
+    private readonly object _loopbackResamplerLock = new();
+    private readonly object _micResamplerLock = new();
+
+    private volatile bool _isRecording;
     private Task? _recordingTask;
     private CancellationTokenSource? _cts;
 
-    private DateTime _recordingStartTime;
-    private DateTime _lastMicAudioTime;
-    private bool _hasReportedMicSilence;
+    private long _recordingStartTicks;
+    private long _lastMicAudioTicks;
+    private volatile bool _hasReportedMicSilence;
 
-    private readonly object _micLock = new();
+    private PersistentResampler? _loopbackResampler;
+    private PersistentResampler? _micResampler;
+    private EventHandler<WaveInEventArgs>? _loopbackDataHandler;
+    private EventHandler<WaveInEventArgs>? _micDataHandler;
+    private EventHandler<StoppedEventArgs>? _micStoppedHandler;
+
     private WaveFormat? _mixFormat;
 
     public bool IsRecording => _isRecording;
@@ -52,108 +62,104 @@ public class WasapiRecorder : IAudioRecorder
 
     public void Start(string filePath, OutputFormat format = OutputFormat.Mp3)
     {
-        if (_isRecording) return;
-
-        _outputFormat = format;
-        _currentFilePath = filePath;
-        var directory = Path.GetDirectoryName(filePath);
-        if (directory != null && !Directory.Exists(directory))
+        lock (_stateLock)
         {
-            Directory.CreateDirectory(directory);
-        }
+            if (_isRecording) return;
 
-        // Common format for mixing: 44.1kHz, Stereo, 32-bit float
-        var mixFormat = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
-        _mixFormat = mixFormat;
-
-        try
-        {
-            _loopbackCapture = new WasapiLoopbackCapture();
-            lock (_micLock)
+            _outputFormat = format;
+            _currentFilePath = filePath;
+            var directory = Path.GetDirectoryName(filePath);
+            if (directory != null && !Directory.Exists(directory))
             {
-                _micCapture = CreateMicCapture(_activeMicrophoneDeviceId ?? _settings?.MicrophoneDeviceId);
+                Directory.CreateDirectory(directory);
             }
 
-            Debug.WriteLine($"[WasapiRecorder] Loopback format: {_loopbackCapture.WaveFormat.SampleRate}Hz, {_loopbackCapture.WaveFormat.Channels}ch, {_loopbackCapture.WaveFormat.BitsPerSample}bit");
-            Debug.WriteLine($"[WasapiRecorder] Mic format: {_micCapture.WaveFormat.SampleRate}Hz, {_micCapture.WaveFormat.Channels}ch, {_micCapture.WaveFormat.BitsPerSample}bit");
+            // Common format for mixing: 44.1kHz, Stereo, 32-bit float
+            var mixFormat = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
+            _mixFormat = mixFormat;
 
-            _loopbackBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
-            _micBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
-
-            _loopbackCapture.DataAvailable += (s, e) =>
+            try
             {
-                if (e.BytesRecorded > 0)
+                _loopbackCapture = new WasapiLoopbackCapture();
+                lock (_micLock)
                 {
-                    var resampled = Resample(e.Buffer, e.BytesRecorded, _loopbackCapture.WaveFormat, mixFormat);
-                    if (resampled.Length > 0)
-                    {
-                        _loopbackBuffer.AddSamples(resampled, 0, resampled.Length);
-                    }
+                    _micCapture = CreateMicCapture(_activeMicrophoneDeviceId ?? _settings?.MicrophoneDeviceId);
                 }
-            };
 
-            AttachMicCaptureHandlers(_micCapture, mixFormat);
+                Debug.WriteLine($"[WasapiRecorder] Loopback format: {_loopbackCapture.WaveFormat.SampleRate}Hz, {_loopbackCapture.WaveFormat.Channels}ch, {_loopbackCapture.WaveFormat.BitsPerSample}bit");
+                Debug.WriteLine($"[WasapiRecorder] Mic format: {_micCapture.WaveFormat.SampleRate}Hz, {_micCapture.WaveFormat.Channels}ch, {_micCapture.WaveFormat.BitsPerSample}bit");
 
-            _mixer = new MixingSampleProvider(new[] { _loopbackBuffer.ToSampleProvider(), _micBuffer.ToSampleProvider() });
+                _loopbackBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
+                _micBuffer = new BufferedWaveProvider(mixFormat) { DiscardOnBufferOverflow = true };
 
-            var pcmFormat = new WaveFormat(44100, 16, 2);
-            if (_outputFormat == OutputFormat.Mp3)
-            {
-                // LameMP3FileWriter needs PCM 16-bit input; we convert from float in RecordLoop
-                _mp3Writer = new LameMP3FileWriter(_currentFilePath, pcmFormat, LAMEPreset.STANDARD);
+                var loopbackCapture = _loopbackCapture;
+                _loopbackDataHandler = (s, e) =>
+                {
+                    if (e.BytesRecorded > 0)
+                    {
+                        byte[] resampled;
+                        lock (_loopbackResamplerLock)
+                        {
+                            resampled = ResampleWithPersistent(ref _loopbackResampler, e.Buffer, e.BytesRecorded, loopbackCapture.WaveFormat, mixFormat);
+                        }
+                        if (resampled.Length > 0)
+                        {
+                            _loopbackBuffer?.AddSamples(resampled, 0, resampled.Length);
+                        }
+                    }
+                };
+                _loopbackCapture.DataAvailable += _loopbackDataHandler;
+
+                AttachMicCaptureHandlers(_micCapture, mixFormat);
+
+                _mixer = new MixingSampleProvider(new[] { _loopbackBuffer.ToSampleProvider(), _micBuffer.ToSampleProvider() });
+
+                var pcmFormat = new WaveFormat(44100, 16, 2);
+                if (_outputFormat == OutputFormat.Mp3)
+                {
+                    // LameMP3FileWriter needs PCM 16-bit input; we convert from float in RecordLoop
+                    _mp3Writer = new LameMP3FileWriter(_currentFilePath, pcmFormat, LAMEPreset.STANDARD);
+                }
+                else
+                {
+                    _waveWriter = new WaveFileWriter(_currentFilePath, mixFormat);
+                }
+
+                var nowTicks = DateTime.UtcNow.Ticks;
+                Interlocked.Exchange(ref _recordingStartTicks, nowTicks);
+                Interlocked.Exchange(ref _lastMicAudioTicks, nowTicks);
+                _hasReportedMicSilence = false;
+                _cts = new CancellationTokenSource();
+                _isRecording = true;
+
+                _loopbackCapture.StartRecording();
+                lock (_micLock)
+                {
+                    _micCapture.StartRecording();
+                }
+
+                var token = _cts.Token;
+                _recordingTask = Task.Run(() => RecordLoop(token));
             }
-            else
+            catch
             {
-                _waveWriter = new WaveFileWriter(_currentFilePath, mixFormat);
+                _isRecording = false;
+                CleanupResources();
+                throw;
             }
-
-            _isRecording = true;
-            _recordingStartTime = DateTime.UtcNow;
-            _lastMicAudioTime = DateTime.UtcNow;
-            _hasReportedMicSilence = false;
-            _cts = new CancellationTokenSource();
-
-            _loopbackCapture.StartRecording();
-            lock (_micLock)
-            {
-                _micCapture.StartRecording();
-            }
-
-            _recordingTask = Task.Run(() => RecordLoop(_cts.Token));
-        }
-        catch
-        {
-            _isRecording = false;
-            _cts?.Cancel();
-            _cts?.Dispose();
-            _cts = null;
-
-            _waveWriter?.Dispose();
-            _waveWriter = null;
-            _mp3Writer?.Dispose();
-            _mp3Writer = null;
-
-            _loopbackCapture?.Dispose();
-            _loopbackCapture = null;
-            lock (_micLock)
-            {
-                _micCapture?.Dispose();
-                _micCapture = null;
-            }
-            throw;
         }
     }
 
     private void AttachMicCaptureHandlers(WasapiCapture capture, WaveFormat mixFormat)
     {
-        capture.DataAvailable += (s, e) =>
+        EventHandler<WaveInEventArgs> dataHandler = (s, e) =>
         {
             if (e.BytesRecorded > 0)
             {
                 float peak = CalculatePeak(e.Buffer, e.BytesRecorded, capture.WaveFormat);
                 if (peak > 0.001f) // above -60dB noise threshold
                 {
-                    _lastMicAudioTime = DateTime.UtcNow;
+                    Interlocked.Exchange(ref _lastMicAudioTicks, DateTime.UtcNow.Ticks);
                     if (_hasReportedMicSilence)
                     {
                         _hasReportedMicSilence = false;
@@ -161,7 +167,11 @@ public class WasapiRecorder : IAudioRecorder
                     }
                 }
 
-                var resampled = Resample(e.Buffer, e.BytesRecorded, capture.WaveFormat, mixFormat);
+                byte[] resampled;
+                lock (_micResamplerLock)
+                {
+                    resampled = ResampleWithPersistent(ref _micResampler, e.Buffer, e.BytesRecorded, capture.WaveFormat, mixFormat);
+                }
                 if (resampled.Length > 0)
                 {
                     _micBuffer?.AddSamples(resampled, 0, resampled.Length);
@@ -169,23 +179,39 @@ public class WasapiRecorder : IAudioRecorder
             }
         };
 
-        capture.RecordingStopped += (s, e) =>
+        EventHandler<StoppedEventArgs> stoppedHandler = (s, e) =>
         {
             if (e.Exception != null && _isRecording)
             {
                 Debug.WriteLine($"[WasapiRecorder] Mic capture stopped with exception: {e.Exception.Message}");
                 MicrophoneWarning?.Invoke(this, Resources.MicrophoneDisconnectedWarning);
-                Task.Run(() => SwitchMicrophone(""));
+                Task.Run(() => SwitchMicrophoneInternal("", persistSelection: false));
             }
         };
+
+        _micDataHandler = dataHandler;
+        _micStoppedHandler = stoppedHandler;
+        capture.DataAvailable += dataHandler;
+        capture.RecordingStopped += stoppedHandler;
     }
 
     public bool SwitchMicrophone(string? deviceId)
     {
-        _activeMicrophoneDeviceId = deviceId;
-        if (_settings != null && deviceId != null && _settings.RememberMicrophoneDevice)
+        return SwitchMicrophoneInternal(deviceId, persistSelection: true);
+    }
+
+    private bool SwitchMicrophoneInternal(string? deviceId, bool persistSelection)
+    {
+        if (persistSelection)
         {
-            _settings.MicrophoneDeviceId = deviceId;
+            _activeMicrophoneDeviceId = deviceId;
+            if (_settings != null && deviceId != null && _settings.RememberMicrophoneDevice)
+            {
+                lock (_settings.SyncRoot)
+                {
+                    _settings.MicrophoneDeviceId = deviceId;
+                }
+            }
         }
 
         if (!_isRecording || _mixFormat == null)
@@ -199,16 +225,26 @@ public class WasapiRecorder : IAudioRecorder
             try
             {
                 var oldMic = _micCapture;
-                newMic = CreateMicCapture(deviceId);
+                var oldDataHandler = _micDataHandler;
+                var oldStoppedHandler = _micStoppedHandler;
 
+                newMic = CreateMicCapture(deviceId);
                 AttachMicCaptureHandlers(newMic, _mixFormat);
                 newMic.StartRecording();
 
                 _micCapture = newMic;
                 newMic = null;
 
+                lock (_micResamplerLock)
+                {
+                    _micResampler?.Dispose();
+                    _micResampler = null;
+                }
+
                 if (oldMic != null)
                 {
+                    if (oldDataHandler != null) oldMic.DataAvailable -= oldDataHandler;
+                    if (oldStoppedHandler != null) oldMic.RecordingStopped -= oldStoppedHandler;
                     try
                     {
                         oldMic.StopRecording();
@@ -220,7 +256,7 @@ public class WasapiRecorder : IAudioRecorder
                     }
                 }
 
-                _lastMicAudioTime = DateTime.UtcNow;
+                Interlocked.Exchange(ref _lastMicAudioTicks, DateTime.UtcNow.Ticks);
                 _hasReportedMicSilence = false;
                 Debug.WriteLine($"[WasapiRecorder] Switched microphone to: {deviceId}");
                 return true;
@@ -309,7 +345,12 @@ public class WasapiRecorder : IAudioRecorder
         return new WasapiCapture();
     }
 
-    private byte[] Resample(byte[] buffer, int length, WaveFormat inputFormat, WaveFormat outputFormat)
+    private static byte[] ResampleWithPersistent(
+        ref PersistentResampler? resampler,
+        byte[] buffer,
+        int length,
+        WaveFormat inputFormat,
+        WaveFormat outputFormat)
     {
         if (inputFormat.Equals(outputFormat))
         {
@@ -320,21 +361,93 @@ public class WasapiRecorder : IAudioRecorder
 
         try
         {
-            using var ms = new MemoryStream(buffer, 0, length);
-            using var reader = new RawSourceWaveStream(ms, inputFormat);
-            using var resampler = new MediaFoundationResampler(reader, outputFormat);
-            
-            byte[] outBuffer = new byte[length * 4]; // Estimate
-            int read = resampler.Read(outBuffer, 0, outBuffer.Length);
-            
-            byte[] final = new byte[read];
-            Array.Copy(outBuffer, final, read);
-            return final;
+            if (resampler == null || !resampler.Matches(inputFormat, outputFormat))
+            {
+                resampler?.Dispose();
+                resampler = new PersistentResampler(inputFormat, outputFormat);
+            }
+
+            return resampler.Process(buffer, length);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"[WasapiRecorder] Resampling failed for format {inputFormat} -> {outputFormat}: {ex.Message}");
+            resampler?.Dispose();
+            resampler = null;
             return Array.Empty<byte>();
+        }
+    }
+
+    private sealed class PersistentResampler : IDisposable
+    {
+        private readonly WaveFormat _inputFormat;
+        private readonly WaveFormat _outputFormat;
+        private readonly BufferedWaveProvider _inputBuffer;
+        private readonly MediaFoundationResampler _resampler;
+        private byte[] _scratch;
+
+        public PersistentResampler(WaveFormat inputFormat, WaveFormat outputFormat)
+        {
+            _inputFormat = inputFormat;
+            _outputFormat = outputFormat;
+            _inputBuffer = new BufferedWaveProvider(inputFormat)
+            {
+                ReadFully = false,
+                DiscardOnBufferOverflow = true
+            };
+            _resampler = new MediaFoundationResampler(_inputBuffer, outputFormat);
+            _scratch = new byte[Math.Max(4096, outputFormat.AverageBytesPerSecond / 10)];
+        }
+
+        public bool Matches(WaveFormat inputFormat, WaveFormat outputFormat)
+        {
+            return _inputFormat.Equals(inputFormat) && _outputFormat.Equals(outputFormat);
+        }
+
+        public byte[] Process(byte[] buffer, int length)
+        {
+            _inputBuffer.AddSamples(buffer, 0, length);
+
+            double ratio = _inputFormat.AverageBytesPerSecond > 0
+                ? (double)_outputFormat.AverageBytesPerSecond / _inputFormat.AverageBytesPerSecond
+                : 4.0;
+            int estimatedBytes = Math.Max(4096, (int)Math.Ceiling(length * ratio * 1.5) + _outputFormat.BlockAlign * 16);
+            if (_scratch.Length < estimatedBytes)
+            {
+                _scratch = new byte[estimatedBytes];
+            }
+
+            int totalRead = 0;
+            while (true)
+            {
+                int remaining = _scratch.Length - totalRead;
+                if (remaining < _outputFormat.BlockAlign)
+                {
+                    Array.Resize(ref _scratch, _scratch.Length * 2);
+                    remaining = _scratch.Length - totalRead;
+                }
+
+                int read = _resampler.Read(_scratch, totalRead, remaining);
+                if (read <= 0)
+                {
+                    break;
+                }
+                totalRead += read;
+            }
+
+            if (totalRead == 0)
+            {
+                return Array.Empty<byte>();
+            }
+
+            byte[] final = new byte[totalRead];
+            Array.Copy(_scratch, final, totalRead);
+            return final;
+        }
+
+        public void Dispose()
+        {
+            _resampler.Dispose();
         }
     }
 
@@ -412,9 +525,11 @@ public class WasapiRecorder : IAudioRecorder
             if (loopStart - lastSilenceCheckTick >= 1000)
             {
                 lastSilenceCheckTick = loopStart;
-                if ((DateTime.UtcNow - _recordingStartTime).TotalSeconds >= 5)
+                var startTime = new DateTime(Interlocked.Read(ref _recordingStartTicks), DateTimeKind.Utc);
+                var lastMicTime = new DateTime(Interlocked.Read(ref _lastMicAudioTicks), DateTimeKind.Utc);
+                if ((DateTime.UtcNow - startTime).TotalSeconds >= 5)
                 {
-                    if ((DateTime.UtcNow - _lastMicAudioTime).TotalSeconds >= 5 && !_hasReportedMicSilence)
+                    if ((DateTime.UtcNow - lastMicTime).TotalSeconds >= 5 && !_hasReportedMicSilence)
                     {
                         _hasReportedMicSilence = true;
                         MicrophoneWarning?.Invoke(this, Resources.MicrophoneSilentWarning);
@@ -457,31 +572,85 @@ public class WasapiRecorder : IAudioRecorder
 
     public void Stop()
     {
-        if (!_isRecording) return;
-
-        _isRecording = false;
-        _cts?.Cancel();
-        _recordingTask?.Wait();
-
-        _loopbackCapture?.StopRecording();
-        lock (_micLock)
+        lock (_stateLock)
         {
-            _micCapture?.StopRecording();
+            if (!_isRecording) return;
+
+            _isRecording = false;
+            try
+            {
+                _cts?.Cancel();
+            }
+            catch (ObjectDisposedException) { }
+
+            try
+            {
+                _recordingTask?.Wait();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[WasapiRecorder] Recording loop exited with error: {ex}");
+            }
+            finally
+            {
+                _recordingTask = null;
+                CleanupResources();
+            }
+        }
+    }
+
+    private void CleanupResources()
+    {
+        if (_loopbackCapture != null)
+        {
+            if (_loopbackDataHandler != null)
+            {
+                _loopbackCapture.DataAvailable -= _loopbackDataHandler;
+                _loopbackDataHandler = null;
+            }
+            try { _loopbackCapture.StopRecording(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error stopping loopback: {ex.Message}"); }
+            try { _loopbackCapture.Dispose(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error disposing loopback: {ex.Message}"); }
+            _loopbackCapture = null;
         }
 
-        _waveWriter?.Dispose();
+        lock (_micLock)
+        {
+            if (_micCapture != null)
+            {
+                if (_micDataHandler != null)
+                {
+                    _micCapture.DataAvailable -= _micDataHandler;
+                    _micDataHandler = null;
+                }
+                if (_micStoppedHandler != null)
+                {
+                    _micCapture.RecordingStopped -= _micStoppedHandler;
+                    _micStoppedHandler = null;
+                }
+                try { _micCapture.StopRecording(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error stopping mic: {ex.Message}"); }
+                try { _micCapture.Dispose(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error disposing mic: {ex.Message}"); }
+                _micCapture = null;
+            }
+        }
+
+        lock (_loopbackResamplerLock)
+        {
+            _loopbackResampler?.Dispose();
+            _loopbackResampler = null;
+        }
+
+        lock (_micResamplerLock)
+        {
+            _micResampler?.Dispose();
+            _micResampler = null;
+        }
+
+        try { _waveWriter?.Dispose(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error disposing wave writer: {ex.Message}"); }
         _waveWriter = null;
-        _mp3Writer?.Dispose();
+
+        try { _mp3Writer?.Dispose(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error disposing mp3 writer: {ex.Message}"); }
         _mp3Writer = null;
 
-        _loopbackCapture?.Dispose();
-        _loopbackCapture = null;
-        lock (_micLock)
-        {
-            _micCapture?.Dispose();
-            _micCapture = null;
-        }
-        
         _cts?.Dispose();
         _cts = null;
     }

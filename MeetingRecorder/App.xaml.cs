@@ -114,33 +114,35 @@ public partial class App : Application
         return new AppSettings();
     }
 
+    private static readonly object SettingsFileLock = new();
+
     internal static void SaveSettings(AppSettings settings)
     {
         try
         {
-            var directory = Path.GetDirectoryName(SettingsFilePath);
-            if (directory != null && !Directory.Exists(directory))
+            string json;
+            lock (settings.SyncRoot)
             {
-                Directory.CreateDirectory(directory);
-            }
-
-            var savedMicrophoneDeviceId = settings.MicrophoneDeviceId;
-            if (!settings.RememberMicrophoneDevice)
-            {
-                settings.MicrophoneDeviceId = "";
-            }
-
-            try
-            {
-                var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(SettingsFilePath, json);
-            }
-            finally
-            {
-                if (!settings.RememberMicrophoneDevice)
+                var node = JsonSerializer.SerializeToNode(settings);
+                if (node != null && !settings.RememberMicrophoneDevice)
                 {
-                    settings.MicrophoneDeviceId = savedMicrophoneDeviceId;
+                    node["MicrophoneDeviceId"] = "";
                 }
+                json = node?.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
+                    ?? JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+            }
+
+            lock (SettingsFileLock)
+            {
+                var directory = Path.GetDirectoryName(SettingsFilePath);
+                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                var tempPath = $"{SettingsFilePath}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, SettingsFilePath, overwrite: true);
             }
         }
         catch (Exception ex)
@@ -279,7 +281,7 @@ public partial class App : Application
             var settings = _serviceProvider?.GetService<AppSettings>();
             if (settings != null && settings.Theme == "System")
             {
-                Dispatcher.Invoke(() => ApplyTheme("System"));
+                Dispatcher.BeginInvoke(() => ApplyTheme("System"));
             }
         }
     }

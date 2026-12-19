@@ -126,6 +126,10 @@ public partial class LogWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _appLogger.Entries.CollectionChanged -= OnLogEntriesChanged;
+        if (DataContext is System.IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
         base.OnClosed(e);
     }
 

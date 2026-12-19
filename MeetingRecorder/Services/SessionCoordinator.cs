@@ -15,11 +15,22 @@ public sealed class SessionCoordinator : IDisposable
     private readonly ICloudSyncService _cloudSyncService;
     private readonly ICloudSyncService? _notebookLmSyncService;
 
+    private readonly object _sync = new();
     private string? _currentAudioPath;
     private DateTime _recordingStartTime;
     private MeetingDetectedEventArgs? _currentMeeting;
+    private SessionState _state = SessionState.Idle;
 
-    public SessionState State { get; private set; } = SessionState.Idle;
+    public SessionState State
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _state;
+            }
+        }
+    }
 
     public event EventHandler<RecordingRequestedEventArgs>? RecordingRequested;
     public event EventHandler? RecordingStopped;
@@ -36,6 +47,7 @@ public sealed class SessionCoordinator : IDisposable
     {
         _audioSessionMonitor = audioSessionMonitor;
         _dateTimeProvider = dateTimeProvider;
+        _ = debounceDuration;
         _settings = settings;
         _fileIOService = fileIOService;
         _cloudSyncService = cloudSyncService;
@@ -66,7 +78,8 @@ public sealed class SessionCoordinator : IDisposable
         // Also handle Saving: if OnMeetingEnded is already in-flight on the
         // background thread, its guard (State != Recording) will reject the call,
         // but we still need to ensure we land on Idle when done.
-        if (State is SessionState.Recording or SessionState.Saving)
+        var state = State;
+        if (state is SessionState.Recording or SessionState.Saving)
         {
             OnMeetingEnded(this, EventArgs.Empty);
         }
@@ -99,45 +112,61 @@ public sealed class SessionCoordinator : IDisposable
 
     private void OnMeetingStarted(object? sender, MeetingDetectedEventArgs e)
     {
-        if (State == SessionState.Recording || State == SessionState.Saving)
+        string audioPath;
+        lock (_sync)
         {
-            return;
+            if (_state == SessionState.Recording || _state == SessionState.Saving)
+            {
+                return;
+            }
+
+            _currentMeeting = e;
+            _recordingStartTime = _dateTimeProvider.Now;
+
+            string ext = _settings.OutputFormat == OutputFormat.Mp3 ? "mp3" : "wav";
+            string baseName = $"{_recordingStartTime:yyyyMMdd_HHmmss}_Meeting";
+            string? titlePrefix = SanitizeFileNameSegment(e.WindowTitle);
+
+            string fileName = string.IsNullOrWhiteSpace(titlePrefix)
+                ? $"{baseName}.{ext}"
+                : $"{baseName}_{titlePrefix}.{ext}";
+            audioPath = Path.Combine(_settings.OutputDirectory, fileName);
+            _currentAudioPath = audioPath;
         }
-
-        _currentMeeting = e;
-        _recordingStartTime = _dateTimeProvider.Now;
-
-        string ext = _settings.OutputFormat == OutputFormat.Mp3 ? "mp3" : "wav";
-        string baseName = $"{_recordingStartTime:yyyyMMdd_HHmmss}_Meeting";
-        string? titlePrefix = SanitizeFileNameSegment(e.WindowTitle);
-        
-        string fileName = string.IsNullOrWhiteSpace(titlePrefix)
-            ? $"{baseName}.{ext}"
-            : $"{baseName}_{titlePrefix}.{ext}";
-        _currentAudioPath = Path.Combine(_settings.OutputDirectory, fileName);
-
-
 
         // Guarantee the output directory exists before the recorder opens the audio file.
         // This handles paths typed manually in Settings that may not yet exist on disk.
         _fileIOService.EnsureDirectory(_settings.OutputDirectory);
 
-        RecordingRequested?.Invoke(this, new RecordingRequestedEventArgs(e, _currentAudioPath));
+        RecordingRequested?.Invoke(this, new RecordingRequestedEventArgs(e, audioPath));
         TransitionTo(SessionState.Recording);
     }
 
     private void OnMeetingEnded(object? sender, EventArgs e)
     {
-        if (State != SessionState.Recording)
+        string? audioPath;
+        DateTime recordingStartTime;
+        SessionStateChangedEventArgs? savingTransition;
+
+        lock (_sync)
         {
-            return;
+            if (_state != SessionState.Recording)
+            {
+                return;
+            }
+
+            savingTransition = new SessionStateChangedEventArgs(_state, SessionState.Saving);
+            _state = SessionState.Saving;
+            audioPath = _currentAudioPath;
+            recordingStartTime = _recordingStartTime;
+            _currentAudioPath = null;
+            _currentMeeting = null;
         }
 
-        TransitionTo(SessionState.Saving);
-
+        StateChanged?.Invoke(this, savingTransition);
         RecordingStopped?.Invoke(this, EventArgs.Empty);
 
-        var duration = _dateTimeProvider.Now - _recordingStartTime;
+        var duration = _dateTimeProvider.Now - recordingStartTime;
         var activeDuration = duration;
         if (sender != this)
         {
@@ -152,9 +181,9 @@ public sealed class SessionCoordinator : IDisposable
             discard = true;
             discardReason = $"active duration: {activeDuration.TotalSeconds:F1}s";
         }
-        else if (_currentAudioPath != null)
+        else if (audioPath != null)
         {
-            long fileSize = _fileIOService.GetFileSize(_currentAudioPath);
+            long fileSize = _fileIOService.GetFileSize(audioPath);
             double minSizeBytes = _settings.MinFileSizeMb * 1024 * 1024;
             if (fileSize < minSizeBytes)
             {
@@ -165,29 +194,29 @@ public sealed class SessionCoordinator : IDisposable
 
         if (discard)
         {
-            if (_currentAudioPath != null)
+            if (audioPath != null)
             {
                 try
                 {
-                    _fileIOService.DeleteFile(_currentAudioPath);
-                    System.Diagnostics.Debug.WriteLine($"Discarded recording ({discardReason}): {_currentAudioPath}");
+                    _fileIOService.DeleteFile(audioPath);
+                    System.Diagnostics.Debug.WriteLine($"Discarded recording ({discardReason}): {audioPath}");
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"Failed to delete discarded recording file '{_currentAudioPath}': {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"Failed to delete discarded recording file '{audioPath}': {ex.Message}");
                 }
             }
         }
         else
         {
-            if (_settings.GoogleDriveEnabled && _currentAudioPath != null)
+            if (_settings.GoogleDriveEnabled && audioPath != null)
             {
-                _cloudSyncService.EnqueueUpload(_currentAudioPath);
+                _cloudSyncService.EnqueueUpload(audioPath);
             }
 
-            if (_settings.NotebookLmEnabled && _notebookLmSyncService != null && _currentAudioPath != null)
+            if (_settings.NotebookLmEnabled && _notebookLmSyncService != null && audioPath != null)
             {
-                _notebookLmSyncService.EnqueueUpload(_currentAudioPath);
+                _notebookLmSyncService.EnqueueUpload(audioPath);
             }
         }
 
@@ -196,14 +225,19 @@ public sealed class SessionCoordinator : IDisposable
 
     private void TransitionTo(SessionState nextState)
     {
-        if (State == nextState)
+        SessionStateChangedEventArgs? transition;
+        lock (_sync)
         {
-            return;
+            if (_state == nextState)
+            {
+                return;
+            }
+
+            transition = new SessionStateChangedEventArgs(_state, nextState);
+            _state = nextState;
         }
 
-        var oldState = State;
-        State = nextState;
-        StateChanged?.Invoke(this, new SessionStateChangedEventArgs(oldState, nextState));
+        StateChanged?.Invoke(this, transition);
     }
 
     private static string? SanitizeFileNameSegment(string? value)

@@ -614,11 +614,17 @@ public partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        var normalizedFolderPath = string.IsNullOrWhiteSpace(GoogleDriveFolderPath)
+            ? "Meeting_Auto_Sync"
+            : GoogleDriveFolderPath.Trim();
+        var normalizedCurrentFolderPath = string.IsNullOrWhiteSpace(_settings.GoogleDriveFolderPath)
+            ? "Meeting_Auto_Sync"
+            : _settings.GoogleDriveFolderPath.Trim();
+
+        bool folderPathChanged = !string.Equals(normalizedCurrentFolderPath, normalizedFolderPath, StringComparison.Ordinal);
         bool credentialsChanged =
-            _settings.GoogleDriveEnabled != GoogleDriveEnabled ||
-            _settings.GoogleClientId != GoogleClientId ||
-            _settings.GoogleClientSecret != clientSecret ||
-            _settings.GoogleDriveFolderPath != GoogleDriveFolderPath;
+            !string.Equals(_settings.GoogleClientId ?? "", GoogleClientId ?? "", StringComparison.Ordinal) ||
+            !string.Equals(_settings.GoogleClientSecret ?? "", clientSecret ?? "", StringComparison.Ordinal);
 
         _settings.OutputDirectory = selected;
         _settings.UiLanguage = UiLanguage;
@@ -626,9 +632,7 @@ public partial class SettingsViewModel : ObservableObject
         _settings.GoogleDriveEnabled = GoogleDriveEnabled;
         _settings.GoogleClientId = GoogleClientId;
         _settings.GoogleClientSecret = clientSecret;
-        _settings.GoogleDriveFolderPath = string.IsNullOrWhiteSpace(GoogleDriveFolderPath)
-            ? "Meeting_Auto_Sync"
-            : GoogleDriveFolderPath.Trim();
+        _settings.GoogleDriveFolderPath = normalizedFolderPath;
 
         _settings.StartWithWindows = StartWithWindows;
         _settings.AutoCheckUpdates = AutoCheckUpdates;
@@ -641,9 +645,13 @@ public partial class SettingsViewModel : ObservableObject
             ? "Meetings {Year}{Month}"
             : NotebookLmNotebookPattern.Trim();
 
-        if (credentialsChanged)
+        if (folderPathChanged || credentialsChanged)
         {
             _settings.GoogleDriveFolderId = "";
+        }
+
+        if (credentialsChanged)
+        {
             _settings.NotebookLmNotebookCache.Clear();
             _googleAuthService?.ResetCredentials();
         }

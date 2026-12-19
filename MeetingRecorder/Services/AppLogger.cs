@@ -69,7 +69,7 @@ public sealed class AppLogger
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher != null && !dispatcher.CheckAccess())
         {
-            dispatcher.Invoke(() => AddEntry(entry));
+            dispatcher.BeginInvoke(() => AddEntry(entry));
         }
         else
         {

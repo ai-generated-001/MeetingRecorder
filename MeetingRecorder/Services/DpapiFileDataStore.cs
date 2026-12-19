@@ -21,24 +21,39 @@ public sealed class DpapiFileDataStore : IDataStore
         }
     }
 
-    private string GetFilePath(string key)
-    {
-        return Path.Combine(_folderPath, $"dpapi_{key}.dat");
-    }
-
-    public Task StoreAsync<T>(string key, T value)
+    internal static string GetTokenFilePath(string folderPath, string key)
     {
         if (string.IsNullOrEmpty(key))
         {
             throw new ArgumentException("Key must have a value", nameof(key));
         }
 
+        if (key.Contains('/') || key.Contains('\\') || key.Contains("..", StringComparison.Ordinal) ||
+            key.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException("Key contains invalid characters.", nameof(key));
+        }
+
+        return Path.Combine(folderPath, $"dpapi_{key}.dat");
+    }
+
+    internal static bool TokenFileExists(string folderPath, string key)
+    {
+        return File.Exists(GetTokenFilePath(folderPath, key));
+    }
+
+    private string GetFilePath(string key) => GetTokenFilePath(_folderPath, key);
+
+    public Task StoreAsync<T>(string key, T value)
+    {
         var filePath = GetFilePath(key);
         var jsonString = JsonSerializer.Serialize(value);
         var plaintextBytes = Encoding.UTF8.GetBytes(jsonString);
         var ciphertextBytes = ProtectedData.Protect(plaintextBytes, null, DataProtectionScope.CurrentUser);
 
-        File.WriteAllBytes(filePath, ciphertextBytes);
+        var tempPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllBytes(tempPath, ciphertextBytes);
+        File.Move(tempPath, filePath, overwrite: true);
         return Task.CompletedTask;
     }
 

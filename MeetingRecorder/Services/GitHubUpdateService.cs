@@ -76,10 +76,11 @@ public class GitHubUpdateService : IUpdateService
                     }
                 }
 
-                // If no zip asset, fallback to release HTML URL
+                // Do not fall back to the HTML release page because the updater expects a ZIP archive.
                 if (string.IsNullOrEmpty(downloadUrl))
                 {
-                    downloadUrl = release.HtmlUrl;
+                    Debug.WriteLine($"Release {release.TagName} has no .zip asset.");
+                    return null;
                 }
 
                 return new UpdateInfo(
@@ -131,9 +132,35 @@ public class GitHubUpdateService : IUpdateService
                 }
             }
 
-            // 2. Extract ZIP
+            // 2. Extract ZIP (explicitly guard against Zip Slip path traversal)
             Directory.CreateDirectory(tempExtractDir);
-            ZipFile.ExtractToDirectory(tempZipPath, tempExtractDir, true);
+            string fullExtractRoot = Path.GetFullPath(tempExtractDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            using (var archive = ZipFile.OpenRead(tempZipPath))
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    string destinationPath = Path.GetFullPath(Path.Combine(tempExtractDir, entry.FullName));
+                    if (!destinationPath.StartsWith(fullExtractRoot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException($"Update archive contains an invalid path entry: {entry.FullName}");
+                    }
+
+                    if (string.IsNullOrEmpty(entry.Name))
+                    {
+                        Directory.CreateDirectory(destinationPath);
+                    }
+                    else
+                    {
+                        string? parentDir = Path.GetDirectoryName(destinationPath);
+                        if (!string.IsNullOrEmpty(parentDir))
+                        {
+                            Directory.CreateDirectory(parentDir);
+                        }
+                        entry.ExtractToFile(destinationPath, overwrite: true);
+                    }
+                }
+            }
 
             // 3. Prepare replacement batch script
             string currentExe = Environment.ProcessPath ?? Assembly.GetEntryAssembly()?.Location ?? "";
@@ -147,12 +174,14 @@ public class GitHubUpdateService : IUpdateService
             string batchPath = Path.Combine(Path.GetTempPath(), $"install_meeting_recorder_update_{Guid.NewGuid():N}.bat");
 
             string batchContent = $@"@echo off
+chcp 65001 >nul
 set ""pid={currentPid}""
 set ""src={tempExtractDir}""
 set ""dst={targetDir}""
+set ""zip={tempZipPath}""
 
 :wait_loop
-tasklist /fi ""PID eq %pid%"" 2>NUL | find /I ""%pid%"" >NUL
+tasklist /fi ""PID eq %pid%"" /fo csv /nh 2>NUL | findstr /r /c:"",\""%pid%\"","" >NUL
 if ""%ERRORLEVEL%""==""0"" (
     timeout /t 1 /nobreak >nul
     goto wait_loop
@@ -163,11 +192,11 @@ xcopy ""%src%\*"" ""%dst%\"" /y /e /s /r /h /k /q >nul
 
 start """" ""%dst%\MeetingRecorder.exe""
 
-(goto) 2>nul & rd /s /q ""%src%"" & del ""%~f0""
+(goto) 2>nul & del /f /q ""%zip%"" & rd /s /q ""%src%"" & del ""%~f0""
 exit
 ";
 
-            await File.WriteAllTextAsync(batchPath, batchContent, System.Text.Encoding.Default, cancellationToken);
+            await File.WriteAllTextAsync(batchPath, batchContent, new System.Text.UTF8Encoding(false), cancellationToken);
 
             // 4. Check if administrative privileges are needed
             bool needsAdmin = false;

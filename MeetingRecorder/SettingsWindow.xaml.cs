@@ -17,7 +17,14 @@ public partial class SettingsWindow : Window
         // Listen for the ViewModel's request to close the dialog
         viewModel.RequestClose += (sender, dialogResult) =>
         {
-            this.DialogResult = dialogResult;
+            try
+            {
+                this.DialogResult = dialogResult;
+            }
+            catch (System.InvalidOperationException)
+            {
+                // DialogResult can only be set if the window was shown as a dialog.
+            }
             this.Close();
         };
 

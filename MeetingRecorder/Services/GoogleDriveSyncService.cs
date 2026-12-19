@@ -20,9 +20,11 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
     private readonly CancellationTokenSource _cts;
     private readonly SemaphoreSlim _authSemaphore = new(1, 1);
     private readonly SemaphoreSlim _folderSemaphore = new(1, 1);
-    private DriveService? _driveService;
+    private readonly Task _queueTask;
+    private volatile DriveService? _driveService;
     private string? _targetFolderId;
-    private bool _disposed;
+    private int _isOrganizingFlag;
+    private volatile bool _disposed;
 
     /// <inheritdoc />
     public event EventHandler<string>? UploadFailed;
@@ -59,7 +61,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         _cts = new CancellationTokenSource();
 
         // Start processing queue in background
-        _ = Task.Run(() => ProcessQueueAsync(_cts.Token));
+        _queueTask = Task.Run(() => ProcessQueueAsync(_cts.Token));
     }
 
     private void OnAuthCredentialsReset(object? sender, EventArgs e)
@@ -70,9 +72,17 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
     private void ClearCachedDriveService()
     {
         if (_disposed) return;
-        _authSemaphore.Wait();
         try
         {
+            _authSemaphore.Wait();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        try
+        {
+            if (_disposed) return;
             _driveService?.Dispose();
             _driveService = null;
             _targetFolderId = null;
@@ -395,15 +405,27 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
     private void ReportProgress(bool isOrganizing, string statusText, int progressValue)
     {
         IsOrganizing = isOrganizing;
+        Interlocked.Exchange(ref _isOrganizingFlag, isOrganizing ? 1 : 0);
         OrganizeStatusText = statusText;
         OrganizeProgressValue = progressValue;
         OrganizeProgressChanged?.Invoke(this, new OrganizeProgressEventArgs(isOrganizing, statusText, progressValue));
     }
 
+    private void ScheduleClearOrganizeStatus(CancellationToken token)
+    {
+        _ = Task.Delay(5000, token).ContinueWith(t =>
+        {
+            if (t.IsCompletedSuccessfully && !_disposed && !IsOrganizing)
+            {
+                ReportProgress(false, "", 0);
+            }
+        }, TaskScheduler.Default);
+    }
+
     /// <inheritdoc />
     public void StartOrganizeExistingFiles()
     {
-        if (IsOrganizing) return;
+        if (Interlocked.CompareExchange(ref _isOrganizingFlag, 1, 0) != 0) return;
 
         CancellationToken token;
         try
@@ -412,6 +434,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         }
         catch (ObjectDisposedException)
         {
+            Interlocked.Exchange(ref _isOrganizingFlag, 0);
             return;
         }
 
@@ -454,7 +477,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
                 if (total == 0)
                 {
                     ReportProgress(false, "No files found directly under the sync folder to organize.", 100);
-                    _ = Task.Delay(5000).ContinueWith(_ => { if (!IsOrganizing) ReportProgress(false, "", 0); });
+                    ScheduleClearOrganizeStatus(token);
                     return;
                 }
 
@@ -497,7 +520,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
                 }
 
                 ReportProgress(false, string.Format(global::MeetingRecorder.Resources.OrganizeSuccess, movedCount), 100);
-                _ = Task.Delay(5000).ContinueWith(_ => { if (!IsOrganizing) ReportProgress(false, "", 0); });
+                ScheduleClearOrganizeStatus(token);
             }
             catch (OperationCanceledException)
             {
@@ -507,7 +530,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
             {
                 System.Diagnostics.Debug.WriteLine($"Failed to organize files in background: {ex.Message}");
                 ReportProgress(false, string.Format(global::MeetingRecorder.Resources.OrganizeFailed, ex.Message), 0);
-                _ = Task.Delay(5000).ContinueWith(_ => { if (!IsOrganizing) ReportProgress(false, "", 0); });
+                ScheduleClearOrganizeStatus(token);
             }
         });
     }
@@ -518,6 +541,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         _disposed = true;
 
         _authService.CredentialsReset -= OnAuthCredentialsReset;
+        _uploadChannel.Writer.TryComplete();
 
         try
         {
@@ -525,8 +549,15 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
         }
         catch (ObjectDisposedException) { }
 
+        try
+        {
+            _queueTask.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch { /* best effort on shutdown */ }
+
         _cts.Dispose();
         _driveService?.Dispose();
+        _driveService = null;
         _authSemaphore.Dispose();
         _folderSemaphore.Dispose();
 

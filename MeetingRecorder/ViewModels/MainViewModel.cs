@@ -463,21 +463,37 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnRecordingRequested(object? sender, RecordingRequestedEventArgs e)
     {
         _currentAudioFilePath = e.AudioFilePath;
-        _recorder.Start(e.AudioFilePath, _settings.OutputFormat);
-        _appLogger.Log(LogLevel.Info, $"Recording started: {Path.GetFileName(e.AudioFilePath)}");
+        try
+        {
+            _recorder.Start(e.AudioFilePath, _settings.OutputFormat);
+            _appLogger.Log(LogLevel.Info, $"Recording started: {Path.GetFileName(e.AudioFilePath)}");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Failed to start recording '{e.AudioFilePath}': {ex}");
+            _appLogger.Log(LogLevel.Error, $"Failed to start recording: {ex.Message}");
+        }
     }
 
     private void OnRecordingStopped(object? sender, EventArgs e)
     {
-        _recorder.Stop();
-        _appLogger.Log(LogLevel.Info, $"Recording stopped: {Path.GetFileName(_currentAudioFilePath ?? string.Empty)}");
+        try
+        {
+            _recorder.Stop();
+            _appLogger.Log(LogLevel.Info, $"Recording stopped: {Path.GetFileName(_currentAudioFilePath ?? string.Empty)}");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Failed to stop recording: {ex}");
+            _appLogger.Log(LogLevel.Error, $"Failed to stop recording: {ex.Message}");
+        }
     }
 
     private void ExecuteOnUIThread(Action action)
     {
         if (System.Windows.Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
         {
-            dispatcher.Invoke(action);
+            dispatcher.BeginInvoke(action);
         }
         else
         {
@@ -799,6 +815,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private System.Threading.Timer? _deviceRefreshDebounce;
     private readonly object _deviceRefreshLock = new();
+    private volatile bool _disposed;
     internal int DeviceRefreshDebounceMs { get; set; } = 150;
 
     internal static void SyncMicrophoneList(
@@ -921,6 +938,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnAudioDevicesChanged(object? sender, EventArgs e)
     {
+        if (_disposed) return;
+
         if (DeviceRefreshDebounceMs <= 0)
         {
             RefreshMicrophones();
@@ -929,8 +948,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         lock (_deviceRefreshLock)
         {
+            if (_disposed) return;
             _deviceRefreshDebounce?.Dispose();
-            _deviceRefreshDebounce = new System.Threading.Timer(_ => RefreshMicrophones(), null, DeviceRefreshDebounceMs, Timeout.Infinite);
+            _deviceRefreshDebounce = new System.Threading.Timer(_ =>
+            {
+                if (!_disposed)
+                {
+                    RefreshMicrophones();
+                }
+            }, null, DeviceRefreshDebounceMs, Timeout.Infinite);
         }
     }
 
@@ -1015,6 +1041,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
+
         _sessionCoordinator.RecordingRequested -= OnRecordingRequested;
         _sessionCoordinator.RecordingStopped -= OnRecordingStopped;
         _sessionCoordinator.StateChanged -= OnStateChanged;

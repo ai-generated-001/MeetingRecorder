@@ -185,6 +185,9 @@ public class AudioSessionDetector : IAudioSessionMonitor
 
     private void CheckAudioSessions()
     {
+        MeetingDetectedEventArgs? meetingToStart = null;
+        bool raiseMeetingEnded = false;
+
         lock (_sync)
         {
             var detectedMeeting = FindActiveMeeting();
@@ -204,7 +207,7 @@ public class AudioSessionDetector : IAudioSessionMonitor
                     {
                         _isMeetingActive = true;
                         _currentMeeting = _tentativeMeeting ?? detectedMeeting;
-                        MeetingStarted?.Invoke(this, _currentMeeting ?? new MeetingDetectedEventArgs("Meeting", null));
+                        meetingToStart = _currentMeeting ?? new MeetingDetectedEventArgs("Meeting", null);
                     }
                 }
             }
@@ -224,10 +227,19 @@ public class AudioSessionDetector : IAudioSessionMonitor
                         _currentMeeting = null;
                         _firstActiveTime = null;
                         _tentativeMeeting = null;
-                        MeetingEnded?.Invoke(this, EventArgs.Empty);
+                        raiseMeetingEnded = true;
                     }
                 }
             }
+        }
+
+        if (meetingToStart != null)
+        {
+            MeetingStarted?.Invoke(this, meetingToStart);
+        }
+        else if (raiseMeetingEnded)
+        {
+            MeetingEnded?.Invoke(this, EventArgs.Empty);
         }
     }
 

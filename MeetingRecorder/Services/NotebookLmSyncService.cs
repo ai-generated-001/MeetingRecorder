@@ -36,7 +36,8 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
     private readonly CancellationTokenSource _cts;
     private readonly SemaphoreSlim _notebookSemaphore = new(1, 1);
     private readonly Dictionary<string, string> _notebookCache = new(StringComparer.OrdinalIgnoreCase);
-    private bool _disposed;
+    private readonly Task _queueTask;
+    private volatile bool _disposed;
 
     public event EventHandler<string>? UploadFailed;
     public event EventHandler<UploadFailedEventArgs>? UploadFileFailed;
@@ -116,7 +117,7 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
         });
         _cts = new CancellationTokenSource();
 
-        _ = Task.Run(() => ProcessQueueAsync(_cts.Token));
+        _queueTask = Task.Run(() => ProcessQueueAsync(_cts.Token));
     }
 
     private void OnCredentialsReset(object? sender, EventArgs e)
@@ -127,13 +128,28 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
     public void ClearNotebookCache()
     {
         if (_disposed) return;
-        _notebookSemaphore.Wait();
         try
         {
+            _notebookSemaphore.Wait();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        try
+        {
+            if (_disposed) return;
             _notebookCache.Clear();
             lock (_settings.SyncRoot)
             {
-                _settings.NotebookLmNotebookCache.Clear();
+                if (_settings.NotebookLmNotebookCache.Count > 0)
+                {
+                    _settings.NotebookLmNotebookCache.Clear();
+                    if (_persistCacheToDisk)
+                    {
+                        App.SaveSettings(_settings);
+                    }
+                }
             }
         }
         finally
@@ -580,12 +596,19 @@ public sealed class NotebookLmSyncService : INotebookLmSyncService, IDisposable
         _disposed = true;
 
         _authService.CredentialsReset -= OnCredentialsReset;
+        _uploadChannel.Writer.TryComplete();
 
         try
         {
             _cts.Cancel();
         }
         catch (ObjectDisposedException) { }
+
+        try
+        {
+            _queueTask.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch { /* best effort on shutdown */ }
 
         _cts.Dispose();
         _notebookSemaphore.Dispose();

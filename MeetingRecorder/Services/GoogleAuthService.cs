@@ -144,16 +144,14 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
 
     public Task<bool> IsSignedInAsync(CancellationToken cancellationToken = default)
     {
-        var tokenFilePath = Path.Combine(App.TokenFolderPath, "dpapi_user.dat");
-        return Task.FromResult(File.Exists(tokenFilePath));
+        return Task.FromResult(DpapiFileDataStore.TokenFileExists(App.TokenFolderPath, "user"));
     }
 
     public async Task<bool> HasNotebookScopeAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            var tokenFilePath = Path.Combine(App.TokenFolderPath, "dpapi_user.dat");
-            if (!File.Exists(tokenFilePath))
+            if (!DpapiFileDataStore.TokenFileExists(App.TokenFolderPath, "user"))
             {
                 return false;
             }
@@ -184,8 +182,7 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
     {
         try
         {
-            var tokenFilePath = Path.Combine(App.TokenFolderPath, "dpapi_user.dat");
-            if (!File.Exists(tokenFilePath))
+            if (!DpapiFileDataStore.TokenFileExists(App.TokenFolderPath, "user"))
             {
                 return global::MeetingRecorder.Resources.GoogleDriveNotSignedIn;
             }
@@ -243,8 +240,7 @@ public sealed class GoogleAuthService : IGoogleAuthService, IDisposable
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Failed to get Google account status: {ex.Message}");
-            var tokenFilePath = Path.Combine(App.TokenFolderPath, "dpapi_user.dat");
-            if (File.Exists(tokenFilePath))
+            if (DpapiFileDataStore.TokenFileExists(App.TokenFolderPath, "user"))
             {
                 return global::MeetingRecorder.Resources.GoogleDriveSignedIn;
             }
