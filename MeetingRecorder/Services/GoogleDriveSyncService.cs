@@ -454,7 +454,7 @@ public sealed class GoogleDriveSyncService : ICloudSyncService, IGoogleDriveAcco
                 {
                     var listRequest = service.Files.List();
                     listRequest.Q = $"'{parentFolderId}' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false";
-                    listRequest.Fields = "nextPageToken, files(id, name, createdTime, parents, createdTimeDateTimeOffset)";
+                    listRequest.Fields = "nextPageToken, files(id, name, createdTime, parents)";
                     listRequest.Spaces = "drive";
                     listRequest.PageToken = pageToken;
                     listRequest.PageSize = 100;
