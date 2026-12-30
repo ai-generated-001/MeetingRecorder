@@ -13,8 +13,10 @@ namespace MeetingRecorder.Services;
 
 public class AudioSessionDetector : IAudioSessionMonitor
 {
+    private const int ClsCtxAll = 0x17;
+    private static readonly Guid IidIAudioSessionManager2 = new("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+
     private readonly AppSettings _settings;
-    private readonly MMDeviceEnumerator _deviceEnumerator;
     private readonly HashSet<string> _whitelistedProcesses;
     private readonly object _sync = new();
     private bool _isMeetingActive;
@@ -29,6 +31,68 @@ public class AudioSessionDetector : IAudioSessionMonitor
     public bool IsMonitoring { get; private set; }
     public event EventHandler<MeetingDetectedEventArgs>? MeetingStarted;
     public event EventHandler? MeetingEnded;
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    private class MMDeviceEnumeratorComObject
+    {
+    }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceEnumeratorCom
+    {
+        [PreserveSig]
+        int EnumAudioEndpoints(DataFlow dataFlow, DeviceState stateMask, out IntPtr devices);
+
+        [PreserveSig]
+        int GetDefaultAudioEndpoint(DataFlow dataFlow, Role role, out IMMDeviceCom? endpoint);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IMMDeviceCom
+    {
+        [PreserveSig]
+        int Activate(in Guid id, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object? interfacePointer);
+
+        [PreserveSig]
+        int OpenPropertyStore(int stgmAccess, out IntPtr properties);
+
+        [PreserveSig]
+        int GetId([MarshalAs(UnmanagedType.LPWStr)] out string? id);
+
+        [PreserveSig]
+        int GetState(out DeviceState state);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionManager2Com
+    {
+        [PreserveSig]
+        int GetAudioSessionControl(IntPtr sessionId, uint streamFlags, out IntPtr sessionControl);
+
+        [PreserveSig]
+        int GetSimpleAudioVolume(IntPtr sessionId, uint streamFlags, out IntPtr audioVolume);
+
+        [PreserveSig]
+        int GetSessionEnumerator(out IAudioSessionEnumeratorCom? sessionEnum);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionEnumeratorCom
+    {
+        [PreserveSig]
+        int GetCount(out int sessionCount);
+
+        [PreserveSig]
+        int GetSession(int sessionIndex, [MarshalAs(UnmanagedType.Interface)] out IAudioSessionControl? session);
+    }
+
+    private static void ReleaseComObject(object? comObject)
+    {
+        if (comObject != null && Marshal.IsComObject(comObject))
+        {
+            Marshal.FinalReleaseComObject(comObject);
+        }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct PROCESS_BASIC_INFORMATION
@@ -98,7 +162,6 @@ public class AudioSessionDetector : IAudioSessionMonitor
     public AudioSessionDetector(AppSettings settings)
     {
         _settings = settings;
-        _deviceEnumerator = new MMDeviceEnumerator();
         _whitelistedProcesses = new HashSet<string>(_settings.WhitelistedProcesses, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -248,106 +311,147 @@ public class AudioSessionDetector : IAudioSessionMonitor
         var rolesToCheck = new[] { Role.Communications, Role.Console };
         var checkedDeviceIds = new HashSet<string>();
 
-        foreach (var role in rolesToCheck)
+        IMMDeviceEnumeratorCom? enumerator = null;
+        try
         {
-            try
+            enumerator = (IMMDeviceEnumeratorCom)new MMDeviceEnumeratorComObject();
+
+            foreach (var role in rolesToCheck)
             {
-                using var device = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Render, role);
-                if (device == null || !checkedDeviceIds.Add(device.ID))
-                {
-                    continue;
-                }
+                IMMDeviceCom? device = null;
+                object? sessionManagerObj = null;
+                IAudioSessionEnumeratorCom? sessionEnumerator = null;
 
-                var sessionManager = device.AudioSessionManager;
-                if (sessionManager == null)
+                try
                 {
-                    continue;
-                }
-
-                var sessions = sessionManager.Sessions;
-                if (sessions == null)
-                {
-                    continue;
-                }
-
-                for (int i = 0; i < sessions.Count; i++)
-                {
-                    var session = sessions[i];
-                    try
+                    int hr = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, role, out device);
+                    if (hr != 0 || device == null)
                     {
-                        if (session.State == AudioSessionState.AudioSessionStateActive)
-                        {
-                            uint processId = session.GetProcessID;
-                            if (processId != 0)
-                            {
-                                if (IsProcessOrAncestorWhitelisted((int)processId, out string matchedName))
-                                {
-                                    string? windowTitle = null;
-                                    try
-                                    {
-                                        using var process = Process.GetProcessById((int)processId);
-                                        windowTitle = process.MainWindowTitle;
-                                    }
-                                    catch
-                                    {
-                                        // Ignore process access errors
-                                    }
+                        continue;
+                    }
 
-                                    if (string.IsNullOrWhiteSpace(windowTitle) && 
-                                        (matchedName.Equals("ms-teams_modulehost", StringComparison.OrdinalIgnoreCase) || 
-                                         matchedName.Equals("ms-teams", StringComparison.OrdinalIgnoreCase)))
+                    if (device.GetId(out var deviceId) != 0 || string.IsNullOrEmpty(deviceId) || !checkedDeviceIds.Add(deviceId))
+                    {
+                        continue;
+                    }
+
+                    var iid = IidIAudioSessionManager2;
+                    hr = device.Activate(in iid, ClsCtxAll, IntPtr.Zero, out sessionManagerObj);
+                    if (hr != 0 || sessionManagerObj is not IAudioSessionManager2Com sessionManager)
+                    {
+                        continue;
+                    }
+
+                    hr = sessionManager.GetSessionEnumerator(out sessionEnumerator);
+                    if (hr != 0 || sessionEnumerator == null)
+                    {
+                        continue;
+                    }
+
+                    if (sessionEnumerator.GetCount(out int sessionCount) != 0)
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < sessionCount; i++)
+                    {
+                        IAudioSessionControl? session = null;
+                        try
+                        {
+                            if (sessionEnumerator.GetSession(i, out session) != 0 || session == null)
+                            {
+                                continue;
+                            }
+
+                            if (session.GetState(out var state) == 0 && state == AudioSessionState.AudioSessionStateActive)
+                            {
+                                if (session is IAudioSessionControl2 session2 &&
+                                    session2.GetProcessId(out uint processId) == 0 &&
+                                    processId != 0)
+                                {
+                                    if (IsProcessOrAncestorWhitelisted((int)processId, out string matchedName))
                                     {
-                                        Process[]? teamsProcesses = null;
+                                        string? windowTitle = null;
                                         try
                                         {
-                                            teamsProcesses = Process.GetProcessesByName("ms-teams");
-                                            foreach (var p in teamsProcesses)
-                                            {
-                                                try
-                                                {
-                                                    if (!string.IsNullOrWhiteSpace(p.MainWindowTitle))
-                                                    {
-                                                        windowTitle = p.MainWindowTitle;
-                                                        break;
-                                                    }
-                                                }
-                                                catch
-                                                {
-                                                    // Ignore process access errors
-                                                }
-                                            }
+                                            using var process = Process.GetProcessById((int)processId);
+                                            windowTitle = process.MainWindowTitle;
                                         }
                                         catch
                                         {
                                             // Ignore process access errors
                                         }
-                                        finally
+
+                                        if (string.IsNullOrWhiteSpace(windowTitle) &&
+                                            (matchedName.Equals("ms-teams_modulehost", StringComparison.OrdinalIgnoreCase) ||
+                                             matchedName.Equals("ms-teams", StringComparison.OrdinalIgnoreCase)))
                                         {
-                                            if (teamsProcesses != null)
+                                            Process[]? teamsProcesses = null;
+                                            try
                                             {
+                                                teamsProcesses = Process.GetProcessesByName("ms-teams");
                                                 foreach (var p in teamsProcesses)
                                                 {
-                                                    p.Dispose();
+                                                    try
+                                                    {
+                                                        if (!string.IsNullOrWhiteSpace(p.MainWindowTitle))
+                                                        {
+                                                            windowTitle = p.MainWindowTitle;
+                                                            break;
+                                                        }
+                                                    }
+                                                    catch
+                                                    {
+                                                        // Ignore process access errors
+                                                    }
+                                                }
+                                            }
+                                            catch
+                                            {
+                                                // Ignore process access errors
+                                            }
+                                            finally
+                                            {
+                                                if (teamsProcesses != null)
+                                                {
+                                                    foreach (var p in teamsProcesses)
+                                                    {
+                                                        p.Dispose();
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    return new MeetingDetectedEventArgs(matchedName, windowTitle);
+                                        return new MeetingDetectedEventArgs(matchedName, windowTitle);
+                                    }
                                 }
                             }
                         }
-                    }
-                    finally
-                    {
-                        session.Dispose();
+                        finally
+                        {
+                            ReleaseComObject(session);
+                        }
                     }
                 }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Error finding active audio meeting for role {role}: {ex.Message}");
+                }
+                finally
+                {
+                    ReleaseComObject(sessionEnumerator);
+                    ReleaseComObject(sessionManagerObj);
+                    ReleaseComObject(device);
+                }
             }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error finding active audio meeting for role {role}: {ex.Message}");
-            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Error creating audio device enumerator: {ex.Message}");
+        }
+        finally
+        {
+            ReleaseComObject(enumerator);
         }
 
         return null;
@@ -359,6 +463,5 @@ public class AudioSessionDetector : IAudioSessionMonitor
         _disposed = true;
 
         StopMonitoring();
-        _deviceEnumerator.Dispose();
     }
 }
