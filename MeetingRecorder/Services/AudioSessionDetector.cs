@@ -83,7 +83,84 @@ public class AudioSessionDetector : IAudioSessionMonitor
         int GetCount(out int sessionCount);
 
         [PreserveSig]
-        int GetSession(int sessionIndex, [MarshalAs(UnmanagedType.Interface)] out IAudioSessionControl? session);
+        int GetSession(int sessionIndex, [MarshalAs(UnmanagedType.Interface)] out IAudioSessionControlCom? session);
+    }
+
+    [ComImport, Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionControlCom
+    {
+        [PreserveSig]
+        int GetState(out AudioSessionState state);
+
+        [PreserveSig]
+        int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string displayName);
+
+        [PreserveSig]
+        int SetDisplayName([In, MarshalAs(UnmanagedType.LPWStr)] string displayName, [In] ref Guid eventContext);
+
+        [PreserveSig]
+        int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string iconPath);
+
+        [PreserveSig]
+        int SetIconPath([In, MarshalAs(UnmanagedType.LPWStr)] string iconPath, [In] ref Guid eventContext);
+
+        [PreserveSig]
+        int GetGroupingParam(out Guid groupingId);
+
+        [PreserveSig]
+        int SetGroupingParam([In] ref Guid groupingId, [In] ref Guid eventContext);
+
+        [PreserveSig]
+        int RegisterAudioSessionNotification(IntPtr client);
+
+        [PreserveSig]
+        int UnregisterAudioSessionNotification(IntPtr client);
+    }
+
+    [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionControl2Com
+    {
+        [PreserveSig]
+        int GetState(out AudioSessionState state);
+
+        [PreserveSig]
+        int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string displayName);
+
+        [PreserveSig]
+        int SetDisplayName([In, MarshalAs(UnmanagedType.LPWStr)] string displayName, [In] ref Guid eventContext);
+
+        [PreserveSig]
+        int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string iconPath);
+
+        [PreserveSig]
+        int SetIconPath([In, MarshalAs(UnmanagedType.LPWStr)] string iconPath, [In] ref Guid eventContext);
+
+        [PreserveSig]
+        int GetGroupingParam(out Guid groupingId);
+
+        [PreserveSig]
+        int SetGroupingParam([In] ref Guid groupingId, [In] ref Guid eventContext);
+
+        [PreserveSig]
+        int RegisterAudioSessionNotification(IntPtr client);
+
+        [PreserveSig]
+        int UnregisterAudioSessionNotification(IntPtr client);
+
+        [PreserveSig]
+        int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string retVal);
+
+        [PreserveSig]
+        int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string retVal);
+
+        [PreserveSig]
+        int GetProcessId(out uint retVal);
+
+        [PreserveSig]
+        int IsSystemSoundsSession();
+
+        [PreserveSig]
+        int SetDuckingPreference(bool optOut);
     }
 
     private static void ReleaseComObject(object? comObject)
@@ -355,7 +432,7 @@ public class AudioSessionDetector : IAudioSessionMonitor
 
                     for (int i = 0; i < sessionCount; i++)
                     {
-                        IAudioSessionControl? session = null;
+                        IAudioSessionControlCom? session = null;
                         try
                         {
                             if (sessionEnumerator.GetSession(i, out session) != 0 || session == null)
@@ -365,7 +442,7 @@ public class AudioSessionDetector : IAudioSessionMonitor
 
                             if (session.GetState(out var state) == 0 && state == AudioSessionState.AudioSessionStateActive)
                             {
-                                if (session is IAudioSessionControl2 session2 &&
+                                if (session is IAudioSessionControl2Com session2 &&
                                     session2.GetProcessId(out uint processId) == 0 &&
                                     processId != 0)
                                 {

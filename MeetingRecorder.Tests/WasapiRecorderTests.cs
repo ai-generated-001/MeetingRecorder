@@ -4,6 +4,7 @@ using NAudio.Wave;
 using MeetingRecorder.Models;
 using MeetingRecorder.Services;
 using Xunit;
+using WasapiRecorder = MeetingRecorder.Services.WasapiRecorder;
 
 namespace MeetingRecorder.Tests;
 

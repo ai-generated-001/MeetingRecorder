@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using MeetingRecorder.Models;
 using NAudio.CoreAudioApi;
-using NAudio.CoreAudioApi.Interfaces;
 
 namespace MeetingRecorder.Services;
 
-public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
+public class AudioDeviceService : IAudioDeviceService
 {
     private readonly MMDeviceEnumerator _enumerator;
+    private readonly MMDeviceNotificationClient? _notificationClient;
     private readonly DefaultCaptureRoleTracker _roleTracker = new();
     private bool _isDisposed;
 
@@ -21,7 +21,12 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
         _enumerator = new MMDeviceEnumerator();
         try
         {
-            _enumerator.RegisterEndpointNotificationCallback(this);
+            _notificationClient = _enumerator.CreateNotificationClient(useSynchronizationContext: false);
+            _notificationClient.DefaultDeviceChanged += OnNotificationDefaultDeviceChanged;
+            _notificationClient.DeviceStateChanged += OnNotificationDeviceStateChanged;
+            _notificationClient.DeviceAdded += OnNotificationDeviceAdded;
+            _notificationClient.DeviceRemoved += OnNotificationDeviceRemoved;
+            _notificationClient.PropertyValueChanged += OnNotificationPropertyValueChanged;
         }
         catch (Exception ex)
         {
@@ -115,6 +120,21 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
         return null;
     }
 
+    private void OnNotificationDefaultDeviceChanged(object? sender, DefaultDeviceChangedEventArgs e) =>
+        OnDefaultDeviceChanged(e.Flow, e.Role, e.DeviceId ?? "");
+
+    private void OnNotificationDeviceStateChanged(object? sender, DeviceStateChangedEventArgs e) =>
+        OnDeviceStateChanged(e.DeviceId ?? "", e.NewState);
+
+    private void OnNotificationDeviceAdded(object? sender, DeviceNotificationEventArgs e) =>
+        OnDeviceAdded(e.DeviceId ?? "");
+
+    private void OnNotificationDeviceRemoved(object? sender, DeviceNotificationEventArgs e) =>
+        OnDeviceRemoved(e.DeviceId ?? "");
+
+    private void OnNotificationPropertyValueChanged(object? sender, DevicePropertyChangedEventArgs e) =>
+        OnPropertyValueChanged(e.DeviceId ?? "", e.PropertyKey);
+
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
         if (flow == DataFlow.Capture && (role == Role.Communications || role == Role.Console || role == Role.Multimedia))
@@ -155,7 +175,15 @@ public class AudioDeviceService : IAudioDeviceService, IMMNotificationClient
         {
             try
             {
-                _enumerator.UnregisterEndpointNotificationCallback(this);
+                if (_notificationClient != null)
+                {
+                    _notificationClient.DefaultDeviceChanged -= OnNotificationDefaultDeviceChanged;
+                    _notificationClient.DeviceStateChanged -= OnNotificationDeviceStateChanged;
+                    _notificationClient.DeviceAdded -= OnNotificationDeviceAdded;
+                    _notificationClient.DeviceRemoved -= OnNotificationDeviceRemoved;
+                    _notificationClient.PropertyValueChanged -= OnNotificationPropertyValueChanged;
+                    _notificationClient.Dispose();
+                }
             }
             catch (Exception ex)
             {

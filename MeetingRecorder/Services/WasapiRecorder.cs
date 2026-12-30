@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
-using NAudio.Lame;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using MeetingRecorder.Models;
@@ -14,14 +13,16 @@ namespace MeetingRecorder.Services;
 
 public class WasapiRecorder : IAudioRecorder
 {
+    private const int Mp3BitRate = 192000;
+
     private readonly AppSettings? _settings;
     private readonly IAudioDeviceService? _audioDeviceService;
     private WasapiLoopbackCapture? _loopbackCapture;
     private WasapiCapture? _micCapture;
     private WaveFileWriter? _waveWriter;
-    private LameMP3FileWriter? _mp3Writer;
     private OutputFormat _outputFormat;
     private string? _currentFilePath;
+    private string? _tempWavPath;
     private string? _activeMicrophoneDeviceId;
     
     private BufferedWaveProvider? _loopbackBuffer;
@@ -117,11 +118,13 @@ public class WasapiRecorder : IAudioRecorder
                 var pcmFormat = new WaveFormat(44100, 16, 2);
                 if (_outputFormat == OutputFormat.Mp3)
                 {
-                    // LameMP3FileWriter needs PCM 16-bit input; we convert from float in RecordLoop
-                    _mp3Writer = new LameMP3FileWriter(_currentFilePath, pcmFormat, LAMEPreset.STANDARD);
+                    // Record 16-bit PCM to a temporary WAV file, then encode to MP3 via Media Foundation on stop.
+                    _tempWavPath = $"{_currentFilePath}.recording.wav";
+                    _waveWriter = new WaveFileWriter(_tempWavPath, pcmFormat);
                 }
                 else
                 {
+                    _tempWavPath = null;
                     _waveWriter = new WaveFileWriter(_currentFilePath, mixFormat);
                 }
 
@@ -427,7 +430,7 @@ public class WasapiRecorder : IAudioRecorder
                     remaining = _scratch.Length - totalRead;
                 }
 
-                int read = _resampler.Read(_scratch, totalRead, remaining);
+                int read = _resampler.Read(_scratch.AsSpan(totalRead, remaining));
                 if (read <= 0)
                 {
                     break;
@@ -543,7 +546,7 @@ public class WasapiRecorder : IAudioRecorder
                 continue;
             }
 
-            int samplesRead = _mixer!.Read(buffer, 0, buffer.Length);
+            int samplesRead = _mixer!.Read(buffer.AsSpan());
             if (samplesRead > 0)
             {
                 if (_outputFormat == OutputFormat.Mp3)
@@ -555,7 +558,7 @@ public class WasapiRecorder : IAudioRecorder
                         pcmBuffer[i * 2] = (byte)(s & 0xFF);
                         pcmBuffer[i * 2 + 1] = (byte)(s >> 8);
                     }
-                    _mp3Writer!.Write(pcmBuffer, 0, samplesRead * 2);
+                    _waveWriter!.Write(pcmBuffer, 0, samplesRead * 2);
                 }
                 else
                 {
@@ -648,8 +651,25 @@ public class WasapiRecorder : IAudioRecorder
         try { _waveWriter?.Dispose(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error disposing wave writer: {ex.Message}"); }
         _waveWriter = null;
 
-        try { _mp3Writer?.Dispose(); } catch (Exception ex) { Debug.WriteLine($"[WasapiRecorder] Error disposing mp3 writer: {ex.Message}"); }
-        _mp3Writer = null;
+        var tempWavPath = _tempWavPath;
+        var outputPath = _currentFilePath;
+        _tempWavPath = null;
+
+        if (_outputFormat == OutputFormat.Mp3 && tempWavPath != null && outputPath != null && File.Exists(tempWavPath))
+        {
+            try
+            {
+                using (var reader = new WaveFileReader(tempWavPath))
+                {
+                    MediaFoundationEncoder.EncodeToMp3(reader, outputPath, Mp3BitRate);
+                }
+                File.Delete(tempWavPath);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[WasapiRecorder] Error encoding MP3 via Media Foundation (temp WAV retained at {tempWavPath}): {ex.Message}");
+            }
+        }
 
         _cts?.Dispose();
         _cts = null;
